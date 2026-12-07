@@ -1,123 +1,143 @@
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from app.agents.verdicts import Verdict
 from app.domain.schemas import AgentMessage, TradingAgent
 
-_NOW = datetime.now(UTC)
+logger = logging.getLogger(__name__)
 
-AGENTS = [
-    TradingAgent(
-        id="master",
-        name="Master Agent",
-        specialty="Coordination and decision synthesis",
-        status="ANALYZING",
-        confidence=82,
-        summary="Collects specialist notes and keeps the demo decision trail coherent.",
-        lastRun=_NOW - timedelta(seconds=18),
-    ),
-    TradingAgent(
-        id="market-analyst",
-        name="Market Analyst",
-        specialty="Market structure",
-        status="MONITORING",
-        confidence=76,
-        summary="Reviews the sample price series and volatility context.",
-        lastRun=_NOW - timedelta(minutes=2),
-    ),
-    TradingAgent(
-        id="trend-hunter",
-        name="Trend Hunter",
-        specialty="Momentum and reversals",
-        status="ANALYZING",
-        confidence=71,
-        summary="Tracks demo momentum conditions across the selected instruments.",
-        lastRun=_NOW - timedelta(minutes=1),
-    ),
-    TradingAgent(
-        id="pattern-hunter",
-        name="Pattern Hunter",
-        specialty="Technical patterns",
-        status="MONITORING",
-        confidence=68,
-        summary="Checks example candles for illustrative patterns.",
-        lastRun=_NOW - timedelta(minutes=4),
-    ),
-    TradingAgent(
-        id="volatility-analyst",
-        name="Volatility Analyst",
-        specialty="Volatility regimes",
-        status="MONITORING",
-        confidence=79,
-        summary="Summarizes simulated range and volatility changes.",
-        lastRun=_NOW - timedelta(minutes=3),
-    ),
-    TradingAgent(
-        id="strategy-researcher",
-        name="Strategy Researcher",
-        specialty="Strategy experiments",
-        status="IDLE",
-        confidence=64,
-        summary="Maintains sample strategies for the demo backtest flow.",
-        lastRun=_NOW - timedelta(minutes=8),
-    ),
-    TradingAgent(
-        id="risk-manager",
-        name="Risk Manager",
-        specialty="Exposure and guardrails",
-        status="MONITORING",
-        confidence=96,
-        summary="Checks demo limits; all real execution remains disabled.",
-        lastRun=_NOW - timedelta(seconds=44),
-    ),
-    TradingAgent(
-        id="critic",
-        name="Critic Agent",
-        specialty="Contradiction checks",
-        status="ANALYZING",
-        confidence=88,
-        summary="Surfaces uncertainty and counterarguments in the sample discussion.",
-        lastRun=_NOW - timedelta(seconds=31),
-    ),
-]
 
-COLLABORATION = [
-    AgentMessage(
-        id="message-1",
-        agentId="market-analyst",
-        agentName="Market Analyst",
-        message="The sample index series is holding above its short-term reference average.",
-        sentiment="SUPPORT",
-        createdAt=_NOW - timedelta(minutes=4),
+@dataclass(frozen=True)
+class AgentUpdate:
+    """Live values computed by the analysis pipeline for one agent."""
+
+    status: str
+    confidence: float
+    summary: str
+
+
+# Tożsamość agentów i wartości domyślne, używane gdy potok nie ma jeszcze wyniku.
+_AGENT_SPECS: tuple[tuple[str, str, str, str, float, str, timedelta], ...] = (
+    (
+        "master",
+        "Master Agent",
+        "Coordination and decision synthesis",
+        "ANALYZING",
+        82,
+        "Weights specialist votes into the composite research signal.",
+        timedelta(seconds=5),
     ),
-    AgentMessage(
-        id="message-2",
-        agentId="volatility-analyst",
-        agentName="Volatility Analyst",
-        message="Range expansion in the demo candles raises uncertainty; reduce confidence.",
-        sentiment="CAUTION",
-        createdAt=_NOW - timedelta(minutes=3),
+    (
+        "market-analyst",
+        "Market Analyst",
+        "Market structure",
+        "MONITORING",
+        76,
+        "Reads price location against EMA 50 in ATR units.",
+        timedelta(minutes=2),
     ),
-    AgentMessage(
-        id="message-3",
-        agentId="trend-hunter",
-        agentName="Trend Hunter",
-        message="Momentum remains positive in this simulated snapshot, but is not confirmation.",
-        sentiment="SUPPORT",
-        createdAt=_NOW - timedelta(minutes=2),
+    (
+        "trend-hunter",
+        "Trend Hunter",
+        "Momentum and reversals",
+        "ANALYZING",
+        71,
+        "Compares EMA 20 against EMA 50 and checks RSI for exhaustion.",
+        timedelta(minutes=1),
     ),
-    AgentMessage(
-        id="message-4",
-        agentId="critic",
-        agentName="Critic Agent",
-        message="The sample series is too short to establish a reliable edge or forecast.",
-        sentiment="CAUTION",
-        createdAt=_NOW - timedelta(minutes=1),
+    (
+        "pattern-hunter",
+        "Pattern Hunter",
+        "Technical patterns",
+        "MONITORING",
+        68,
+        "Counts higher highs and higher lows over the last ten candles.",
+        timedelta(minutes=4),
     ),
-    AgentMessage(
-        id="message-5",
-        agentId="risk-manager",
-        agentName="Risk Manager",
-        message="Guardrails are shown for research only; the demo cannot place or route orders.",
-        sentiment="NEUTRAL",
-        createdAt=_NOW - timedelta(seconds=40),
+    (
+        "volatility-analyst",
+        "Volatility Analyst",
+        "Volatility regimes",
+        "MONITORING",
+        79,
+        "Tracks ATR expansion and contraction without a directional claim.",
+        timedelta(minutes=3),
     ),
-]
+    (
+        "strategy-researcher",
+        "Strategy Researcher",
+        "Strategy experiments",
+        "IDLE",
+        64,
+        "Maintains sample strategies for the demo backtest flow.",
+        timedelta(minutes=8),
+    ),
+    (
+        "risk-manager",
+        "Risk Manager",
+        "Exposure and guardrails",
+        "MONITORING",
+        96,
+        "Gates every composite against position and drawdown limits.",
+        timedelta(seconds=12),
+    ),
+    (
+        "critic",
+        "Critic Agent",
+        "Contradiction checks",
+        "ANALYZING",
+        88,
+        "Measures disagreement between specialists before publishing a signal.",
+        timedelta(seconds=8),
+    ),
+)
+
+
+def build_agents(
+    now: datetime,
+    updates: Mapping[str, AgentUpdate] | None = None,
+) -> list[TradingAgent]:
+    overrides = updates or {}
+    agents: list[TradingAgent] = []
+    for agent_id, name, specialty, status, confidence, summary, age in _AGENT_SPECS:
+        update = overrides.get(agent_id)
+        agents.append(
+            TradingAgent(
+                id=agent_id,
+                name=name,
+                specialty=specialty,
+                status=update.status if update else status,  # type: ignore[arg-type]
+                confidence=round(update.confidence, 1) if update else confidence,
+                summary=update.summary if update else summary,
+                lastRun=now - age,
+            )
+        )
+    return agents
+
+
+def build_collaboration(now: datetime, verdicts: Sequence[Verdict]) -> list[AgentMessage]:
+    """Turns one pipeline run into a chronological debate, newest first."""
+    messages: list[AgentMessage] = []
+    for index, verdict in enumerate(reversed(verdicts)):
+        messages.append(
+            AgentMessage(
+                id=f"message-{verdict.agent_id}",
+                agentId=verdict.agent_id,
+                agentName=verdict.agent_name,
+                message=verdict.rationale,
+                sentiment=verdict.sentiment,
+                createdAt=now - timedelta(seconds=15 * index),
+            )
+        )
+    return messages
+
+
+def log_agent_roster(agents: Sequence[TradingAgent] | None = None) -> None:
+    roster = list(agents) if agents is not None else build_agents(datetime.now(UTC))
+    logger.info(
+        "Multi-agent research roster (%d): %s",
+        len(roster),
+        ", ".join(f"{agent.name} [{agent.status}]" for agent in roster),
+    )

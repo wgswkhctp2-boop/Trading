@@ -1,36 +1,31 @@
+import logging
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+
 from fastapi import FastAPI
 
+from app.agents.registry import log_agent_roster
 from app.api.router import router
 from app.core.settings import settings
 from app.domain.schemas import HealthStatus
 
-
-# AI MULTI-AGENT TRADING SYSTEM
-# Version 0.1
-class Agent:
-    def __init__(self, name: str, role: str) -> None:
-        self.name = name
-        self.role = role
-
-    def analyze(self) -> str:
-        return f"{self.name}: {self.role}"
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
 
 
-agents = [
-    Agent("MarketAgent", "Market analysis"),
-    Agent("TrendAgent", "Trend detection"),
-    Agent("RiskAgent", "Risk management"),
-    Agent("CriticAgent", "Signal verification"),
-]
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Settings rejects any non-demo value at import time; this is a runtime echo
+    # of that guarantee so operators see the active boundary in the logs.
+    logger.info(
+        "Demo boundary active: app_env=%s demo_mode=%s trading_execution_enabled=%s",
+        settings.app_env,
+        settings.demo_mode,
+        settings.trading_execution_enabled,
+    )
+    log_agent_roster()
+    yield
 
-
-def print_agent_initialization() -> None:
-    print("AI MULTI-AGENT TRADING SYSTEM")
-    print("--------------------------------")
-    for agent in agents:
-        print(agent.analyze())
-    print("--------------------------------")
-    print("System initialized successfully.")
 
 app = FastAPI(
     title="AI Trading Intelligence Demo API",
@@ -41,6 +36,7 @@ app = FastAPI(
     version="0.1.0",
     docs_url="/api/trading/docs",
     openapi_url="/api/trading/openapi.json",
+    lifespan=lifespan,
 )
 app.include_router(router, prefix="/api/trading")
 
@@ -48,12 +44,3 @@ app.include_router(router, prefix="/api/trading")
 @app.get("/", response_model=HealthStatus, include_in_schema=False)
 def service_root() -> HealthStatus:
     return HealthStatus()
-
-
-@app.on_event("startup")
-def enforce_demo_boundary() -> None:
-    if not settings.demo_mode or settings.trading_execution_enabled:
-        raise RuntimeError(
-            "This build requires DEMO_MODE=true and TRADING_EXECUTION_ENABLED=false."
-        )
-    print_agent_initialization()

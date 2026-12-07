@@ -22,12 +22,16 @@ Demo-only multi-agent market research workspace with a React interface and modul
 ## Where things live
 
 - `artifacts/trading-intelligence/src/` — dashboard and research workspace
-- `artifacts/trading-intelligence/backend/app/` — Python API, demo data, agents, and integration boundaries
+- `artifacts/trading-intelligence/backend/app/` — Python API, demo data, analysis pipeline, and integration boundaries
+- `artifacts/trading-intelligence/backend/app/services/indicators.py` — EMA/RSI/ATR computed from demo candles
+- `artifacts/trading-intelligence/backend/app/agents/pipeline.py` — specialist votes, risk gate, critic, master aggregation
+- `artifacts/trading-intelligence/backend/app/services/backtest.py` — bar-by-bar backtest engine (strategies, fees, slippage, equity curve)
 - `lib/api-spec/openapi.yaml` — source of truth for the frontend/backend API contract
 
 ## Architecture decisions
 
-- API and UI data is explicitly simulated; demo agents are illustrative metadata and messages, not live model runs.
+- API and UI data is explicitly simulated; the agent layer is a deterministic analysis pipeline over the generated candles (EMA/RSI/ATR, weighted specialist votes, risk gate, critic check). Signals, agent statuses and the debate log are derived from that run — no language model or broker is called.
+- Backtests are bar-by-bar simulations over the same generated candles the UI charts: each strategy enters and exits on EMA 20/50, RSI 14, ATR 14 and the prior ten-bar range, pays 2 bps per fill plus 1 bp slippage, and reports net return, win rate, max drawdown from the equity curve, and closed trades. Nothing is derived from a hash, so results can be negative and vary by instrument and interval. The strategy catalogue shows the metrics of the same engine on a reference SPY/1M series.
 - The API has no order-placement route. Trading execution is fixed off, and the MetaTrader connector fails closed.
 - Risk settings live in process memory for the demo and reset when the Python service restarts.
 - `/api/trading` is routed to FastAPI; other `/api` routes remain on the shared API service.
