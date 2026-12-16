@@ -1,0 +1,249 @@
+ARCHITECTURA REPOZYTORIUM
+=========================
+
+Projekt: AI Trading Intelligence
+Typ: demo-only, wieloagentowa platforma badawcza do wizualizacji rynkow,
+sygnalow i strategii. Aplikacja nie pobiera danych rynkowych na zywo i nie
+moze skladac ani przekazywac zlecen do brokera.
+
+1. STOS TECHNOLOGICZNY
+----------------------
+
+- Menedzer pakietow: pnpm workspace
+- Jezyk wspolny: TypeScript
+- Frontend: React 19, Vite 7, Wouter, TanStack Query, Recharts
+- Styl: Tailwind CSS, Radix UI, komponenty UI shadcn-style
+- Backend produktowy: Python 3.11, FastAPI, Pydantic, Uvicorn
+- Kontrakt API: OpenAPI 3.1
+- Generowanie klienta i walidacji: Orval
+- Biblioteka bazodanowa: Drizzle ORM (obecnie bez aktywnych tabel)
+- Srodowisko: Replit / Node.js 24 / workspace pnpm
+
+2. MAPA KATALOGOW
+-----------------
+
+/
+|-- package.json
+|   Skrypt workspace: sprawdzanie typow i budowanie wszystkich pakietow.
+|
+|-- pnpm-workspace.yaml
+|   Definiuje workspace: artifacts/*, lib/*, lib/integrations/* i scripts.
+|
+|-- replit.md
+|   Dokumentacja uruchomienia, decyzje architektoniczne i punkty wejscia.
+|
+|-- tsconfig.json, tsconfig.base.json
+|   Konfiguracja TypeScript i kompozycja projektow.
+|
+|-- artifacts/
+|   |-- trading-intelligence/
+|   |   Glowny produkt: frontend React oraz backend FastAPI.
+|   |
+|   |-- api-server/
+|   |   Niewielki wspoldzielony serwer Express; obecnie udostepnia /api.
+|   |
+|   `-- mockup-sandbox/
+|       Odrebne srodowisko Vite/React do eksperymentow i podgladow UI.
+|
+|-- lib/
+|   |-- api-spec/
+|   |   OpenAPI jako zrodlo prawdy dla calego kontraktu API.
+|   |
+|   |-- api-client-react/
+|   |   Klient React Query generowany z OpenAPI.
+|   |
+|   |-- api-zod/
+|   |   Generowane modele i schematy Zod v3.
+|   |
+|   `-- db/
+|       Warstwa Drizzle/PostgreSQL; schemat obecnie jest pusty.
+|
+|-- scripts/
+|   Narzedzia workspace, m.in. skrypt post-merge.
+|
+`-- src/
+    Pomocnicza struktura Python/Nix workspace.
+
+3. GLOWNY FRONTEND
+------------------
+
+artifacts/trading-intelligence/src/
+
+- main.tsx
+  Punkt wejscia React. Montuje ErrorBoundary i aplikacje.
+
+- App.tsx
+  Centralna warstwa widokow i nawigacja. Uzywa Wouter oraz TanStack Query.
+  Widoki obejmuja:
+  - Overview - equity, pozycje, P&L i stan systemu
+  - Agent desk - lista specjalistycznych agentow badawczych
+  - Market lab - symulowane OHLC i wskazniki
+  - Strategies - metryki strategii i uruchamianie backtestow
+  - Debate room - dziennik wspolpracy agentow
+  - Risk controls - parametry guardrailow w pamieci procesu
+  - Trade journal - historia symulowanych transakcji
+  - Configuration - granice srodowiska i status integracji
+
+- components/
+  Komponenty wspolne, error boundary i biblioteka komponentow UI.
+
+- hooks/
+  Hooki, m.in. wykrywanie mobilnego breakpointu i toast.
+
+- lib/utils.ts
+  Wspolne funkcje pomocnicze.
+
+Frontend korzysta z wygenerowanych hookow Orval, np.:
+- useGetTradingDashboard
+- useGetTradingAgents
+- useGetTradingSignals
+- useGetMarketSnapshot
+- useGetTradingStrategies
+- useRunTradingBacktest
+- useGetTradingHistory
+- useGetRiskSettings i useUpdateRiskSettings
+- useGetTradingSystemStatus
+
+4. GLOWNY BACKEND
+-----------------
+
+artifacts/trading-intelligence/backend/app/
+
+- main.py
+  Tworzy FastAPI i laczy router pod prefiks /api/trading.
+  Przy starcie sprawdza, czy DEMO_MODE=true i
+  TRADING_EXECUTION_ENABLED=false.
+
+- api/router.py
+  Eksponuje endpointy HTTP:
+  /api/trading/healthz
+  /api/trading/dashboard
+  /api/trading/agents
+  /api/trading/signals
+  /api/trading/market
+  /api/trading/strategies
+  /api/trading/backtests
+  /api/trading/collaboration
+  /api/trading/trades
+  /api/trading/risk
+  /api/trading/system
+
+- core/settings.py
+  Konfiguracja Pydantic Settings. Ustawienia musza spelniac granice demo.
+
+- domain/schemas.py
+  Pydantic models odpowiedzi i requestow. Definiuje literals, walidacje,
+  zakresy ryzyka i metadane SIMULATED / DEMO.
+
+- domain/ports.py
+  Protocol-based granice abstrakcji:
+  MarketDataProvider, RiskSettingsRepository i StrategyRunner.
+
+- services/demo_trading.py
+  Centralna implementacja DemoTradingService. Generuje deterministyczne
+  odpowiedzi dla portfela, rynku, agentow, sygnalow, strategii i backtestow.
+  Nie ma dostepu do danych zewnętrznych ani do brokera.
+
+- agents/registry.py
+  Statyczny roster agentow i przykładowa os czasu wspolpracy. Agentami
+  sa metadane i komunikaty demonstacyjne, nie uruchamiane modele.
+
+- connectors/mt5.py
+  Fail-closed adapter MetaTrader 5. Connector pozostaje nie skonfigurowany,
+  connect() i submit_order() zawsze odrzucaja operacje.
+
+5. KONTRAKT API I GENEROWANIE KODU
+----------------------------------
+
+lib/api-spec/openapi.yaml jest zrodlem prawdy dla:
+- endpointow HTTP;
+- typow TypeScript;
+- nazw operacji generowanych hookow;
+- schematow Zod;
+- granic danych oznaczanych jako DEMO i SIMULATED.
+
+Polecenie regeneracji:
+pnpm --filter @workspace/api-spec run codegen
+
+Generatory tworza:
+- lib/api-client-react/src/generated - hooki React Query i schematy;
+- lib/api-zod/src/generated - schematy i typy Zod.
+
+Frontend importuje:
+@workspace/api-client-react
+
+Frontend i backend nie powinny otrzymywac kontraktu przez duplikowanie typow;
+zmiany w OpenAPI i backendzie Pydantic powinny pozostawac zsynchronizowane.
+
+6. PRZEPŁYW DANYCH
+------------------
+
+React UI
+  -> wygenerowane hooki React Query
+  -> fetch względny /api
+  -> FastAPI /api/trading
+  -> router FastAPI
+  -> DemoTradingService
+  -> modele Pydantic i statyczne/deterministyczne dane demo
+
+Aktualizacja risk settings:
+  Formularz React
+  -> useUpdateRiskSettings
+  -> PUT /api/trading/risk
+  -> DemoTradingService
+  -> stan in-memory obiektu serwisowego
+
+Stan ryzyka resetuje sie po restarcie Python API i nie jest persystowany.
+Nie istnieje endpoint skladania zlecen ani integrowane wykonanie transakcji.
+
+7. INNE PAKIETY
+---------------
+
+artifacts/api-server/
+- Express + cors + pino-http
+- Middleware JSON i URL-encoded
+- Router pod /api
+- Obecnie dostarcza endpoint zdrowia /api/health
+- To oddzielna warstwa od backendu tradingowego pod /api/trading
+
+artifacts/mockup-sandbox/
+- niezalezny frontend Vite/React
+- zestaw komponentow UI i preview plugin
+- nie jest glownym ekosystemem tradingowym
+
+lib/db/
+- Drizzle config, PostgreSQL i Zod integration
+- schema/index.ts jest obecnie pusty
+- PostgreSQL nie jest aktywnym elementem demo
+
+8. GRANICE BEZPIECZENSTWA I TRYBU DEMO
+---------------------------------------
+
+- DEMO_MODE musi byc ustawione na true.
+- TRADING_EXECUTION_ENABLED musi byc ustawione na false.
+- FastAPI blokuje start, jesli ktorekolwiek ustawienie narusza te granice.
+- MetaTrader 5 nie jest skonfigurowany i zawsze odrzuca connect()/submit_order().
+- Wszystkie ceny, equity, P&L, pozycje, sygnaly i transakcje sa symulowane.
+- Zmienne ryzyka nie wprawiaja rzeczywistego silnika wykonawczego.
+- Integracje LangGraph, XGBoost, PyTorch i PostgreSQL sa opcjonalnymi
+  rozszerzeniami, nie aktywnymi zaleznosciami logiki demo.
+
+9. URUCHOMIENIE I BUILD
+-----------------------
+
+Skladowe workspace:
+- pnpm run typecheck
+- pnpm run build
+
+Frontend tradingowego:
+- pnpm --filter @workspace/trading-intelligence run dev
+- pnpm --filter @workspace/trading-intelligence run build
+- pnpm --filter @workspace/trading-intelligence run typecheck
+
+Backend Python:
+- cd artifacts/trading-intelligence/backend
+- python -m pip install -r requirements.txt
+- python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+API produktu znajduje sie pod /api/trading.
+Dokumentacja OpenAPI: /api/trading/docs.
