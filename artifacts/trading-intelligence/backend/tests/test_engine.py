@@ -2,7 +2,7 @@
 
 from app.analytics import compute
 from app.decision.engine import RuleDecisionEngine
-from app.domain.schemas import Invalidation, RegimeMap, Signal, VolatilityState
+from app.domain.schemas import Invalidation, RegimeMap, RiskSettings, Signal, VolatilityState
 from app.research.backtest import run_backtest
 from app.services.demo_trading import demo_trading_service
 from tests.conftest import T0
@@ -99,3 +99,24 @@ def test_backtest_decision_log_is_reproducible():
     assert first.cycles == first.holds + first.entries_proposed
     assert first.trades + first.vetoed_by_gate == first.entries_proposed
     assert all(0 < t.risk_pct <= 0.5 for t in first.trade_list)
+
+
+def test_backtest_enforces_max_drawdown_limit():
+    candles = demo_trading_service.get_candles("NVDA", 1500)
+    loose = RiskSettings(
+        riskPerTradePercent=0.5,
+        dailyLossLimitPercent=2.0,
+        maxDrawdownPercent=50.0,
+        maxOpenPositions=4,
+    )
+    tight = loose.model_copy(update={"maxDrawdownPercent": 1.0})
+    baseline = run_backtest(candles, "NVDA", risk_settings=loose)
+    capped = run_backtest(candles, "NVDA", risk_settings=tight)
+    # The baseline must actually breach the tight limit, or the test proves nothing.
+    assert baseline.max_drawdown_pct > 1.0
+    # With the cap, drawdown stays near the limit (at most one more trade's loss past it),
+    # the circuit breaker opens trades fewer, and gate vetoes rise.
+    assert capped.max_drawdown_pct <= 1.0 + 0.75
+    assert capped.max_drawdown_pct < baseline.max_drawdown_pct
+    assert capped.trades < baseline.trades
+    assert capped.vetoed_by_gate > baseline.vetoed_by_gate
