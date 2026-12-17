@@ -5,9 +5,12 @@ optionally the Critic, then the RiskGate. An approved entry fills at the next ba
 with an ATR stop, a 2R target and a time exit. One position at a time.
 
     python -m app.research.backtest --symbol SPX --bars 1000
+    python -m app.research.backtest --csv data/EURUSD.csv --tz-offset-hours 2 \
+        --start 2023-01-01 --end 2024-01-01
     AGENTS_ENABLED=true python -m app.research.backtest --symbol SPX --compare-critic
 
-Not reachable over HTTP. Runs on the simulated demo series only.
+Not reachable over HTTP. Runs on the simulated demo series, or on historical 15m candles
+loaded from a CSV file (see app/data/csv_candles.py for the accepted layouts).
 """
 
 import argparse
@@ -16,10 +19,14 @@ import json
 import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 
 from app.analytics import compute
+from app.analytics.context import MarketCalendar
 from app.analytics.features import MIN_BARS
 from app.core.settings import settings
+from app.data.csv_candles import CsvFormatError, load_csv
 from app.decision.engine import ENTRY_THRESHOLD, RuleDecisionEngine
 from app.decision.llm_critic import ClaudeCritic, apply_review
 from app.decision.risk_gate import HardRiskGate
@@ -32,7 +39,8 @@ STOP_ATR = 1.5
 TARGET_R = 2.0
 MAX_HOLD_BARS = 8  # 2 hours of 15m bars
 BARS_PER_DAY = 96
-BARS_PER_YEAR = BARS_PER_DAY * 365
+# Trading days per year, for annualising the Sharpe ratio.
+TRADING_DAYS: dict[str, int] = {"24x7": 365, "fx": 260}
 STARTING_EQUITY = 100_000.0
 # Claude Haiku 5.5 list price, USD per million tokens (input, output). Used for estimates only.
 CRITIC_PRICE_PER_MTOK = (0.10, 0.50)
@@ -53,9 +61,14 @@ class Trade:
 @dataclass
 class BacktestReport:
     symbol: str
+    data_source: str
+    first_bar: str | None
+    last_bar: str | None
     bars: int
     cycles: int
     holds: int
+    # Cycles where data quality forced HOLD (gaps, too little history). High = check the data.
+    degraded_cycles: int
     entries_proposed: int
     vetoed_by_gate: int
     vetoed_by_critic: int
@@ -97,6 +110,8 @@ def run_backtest(
     symbol: str,
     critic: Critic | None = None,
     risk_settings: RiskSettings | None = None,
+    calendar: MarketCalendar = "24x7",
+    data_source: str = "demo (SIMULATED)",
 ) -> BacktestReport:
     engine = RuleDecisionEngine()
     gate = HardRiskGate()
@@ -110,7 +125,7 @@ def run_backtest(
     equity_curve = [equity]
     log: list[dict] = []
     trades: list[Trade] = []
-    holds = proposed = gate_vetoes = critic_vetoes = 0
+    holds = proposed = gate_vetoes = critic_vetoes = degraded = 0
     cycles = 0
 
     i = max(MIN_BARS, WINDOW) - 1
@@ -121,7 +136,9 @@ def run_backtest(
         cycles += 1
         window = candles[max(0, i - WINDOW + 1) : i + 1]
         cycle_id = f"{symbol}-bt-{i}"
-        report = compute(window, symbol, cycle_id)
+        report = compute(window, symbol, cycle_id, calendar=calendar)
+        if any(s.dataQuality != "OK" for s in report.signals):
+            degraded += 1
         account = AccountState(
             currency="USD",
             equity=equity,
@@ -184,7 +201,8 @@ def run_backtest(
     returns = [(b - a) / a for a, b in zip(equity_curve, equity_curve[1:], strict=False) if a > 0]
     mean = sum(returns) / len(returns) if returns else 0.0
     sd = math.sqrt(sum((r - mean) ** 2 for r in returns) / len(returns)) if returns else 0.0
-    sharpe = mean / sd * math.sqrt(BARS_PER_YEAR) if sd > 0 else 0.0
+    bars_per_year = BARS_PER_DAY * TRADING_DAYS[calendar]
+    sharpe = mean / sd * math.sqrt(bars_per_year) if sd > 0 else 0.0
     start_px = candles[max(MIN_BARS, WINDOW) - 1].close
     benchmark = (candles[-1].close - start_px) / start_px * 100
     wins = sum(1 for t in trades if t.r_multiple > 0)
@@ -200,9 +218,13 @@ def run_backtest(
     days = max(1.0, cycles / BARS_PER_DAY)
     return BacktestReport(
         symbol=symbol,
+        data_source=data_source,
+        first_bar=candles[0].timestamp.isoformat() if candles else None,
+        last_bar=candles[-1].timestamp.isoformat() if candles else None,
         bars=len(candles),
         cycles=cycles,
         holds=holds,
+        degraded_cycles=degraded,
         entries_proposed=proposed,
         vetoed_by_gate=gate_vetoes,
         vetoed_by_critic=critic_vetoes,
@@ -227,10 +249,29 @@ def _summary(report: BacktestReport) -> dict:
     return data
 
 
+def _date(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--symbol", default="SPX")
-    parser.add_argument("--bars", type=int, default=1000)
+    parser.add_argument("--symbol", default=None, help="demo symbol, or a label for --csv")
+    parser.add_argument("--bars", type=int, default=1000, help="demo series length")
+    parser.add_argument("--csv", help="historical 15m (or finer) OHLC CSV file")
+    parser.add_argument(
+        "--tz-offset-hours",
+        type=float,
+        default=0.0,
+        help="broker server time offset from UTC in the CSV, e.g. 2 for UTC+2",
+    )
+    parser.add_argument(
+        "--calendar",
+        choices=["24x7", "fx"],
+        default=None,
+        help="market closures to tolerate (default: fx with --csv, 24x7 for demo data)",
+    )
+    parser.add_argument("--start", type=_date, help="first day to include, YYYY-MM-DD (UTC)")
+    parser.add_argument("--end", type=_date, help="first day to exclude, YYYY-MM-DD (UTC)")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--critic", action="store_true", help="run with the LLM Critic")
     group.add_argument(
@@ -238,23 +279,42 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    candles = demo_trading_service.get_candles(args.symbol, args.bars)
     if (args.critic or args.compare_critic) and not settings.agents_enabled:
         parser.error("The Critic is an LLM call; set AGENTS_ENABLED=true to use it.")
 
+    if args.csv:
+        symbol = (args.symbol or Path(args.csv).stem).upper()
+        calendar = args.calendar or "fx"
+        try:
+            candles, load = load_csv(args.csv, args.tz_offset_hours, args.start, args.end)
+        except (OSError, CsvFormatError) as error:
+            parser.error(str(error))
+        source = f"csv:{args.csv} (HISTORICAL)"
+        loaded = load.summary()
+    else:
+        symbol = (args.symbol or "SPX").upper()
+        calendar = args.calendar or "24x7"
+        candles = demo_trading_service.get_candles(symbol, args.bars)
+        source = "demo (SIMULATED)"
+        loaded = None
+    if len(candles) < max(MIN_BARS, WINDOW) + 1:
+        parser.error(f"Only {len(candles)} bars after loading; need more than {WINDOW}.")
+
+    def run(critic: Critic | None) -> dict:
+        return _summary(
+            run_backtest(candles, symbol, critic, calendar=calendar, data_source=source)
+        )
+
     if args.compare_critic:
-        base = run_backtest(candles, args.symbol.upper())
-        with_critic = run_backtest(
-            candles, args.symbol.upper(), critic=ClaudeCritic(settings.critic_model)
-        )
-        print(
-            json.dumps(
-                {"code_only": _summary(base), "code_plus_critic": _summary(with_critic)}, indent=2
-            )
-        )
-        return
-    critic = ClaudeCritic(settings.critic_model) if args.critic else None
-    print(json.dumps(_summary(run_backtest(candles, args.symbol.upper(), critic)), indent=2))
+        result = {
+            "code_only": run(None),
+            "code_plus_critic": run(ClaudeCritic(settings.critic_model)),
+        }
+    else:
+        result = run(ClaudeCritic(settings.critic_model) if args.critic else None)
+    if loaded is not None:
+        result = {"load": loaded, "backtest": result}
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

@@ -13,6 +13,13 @@ BAR_INTERVAL = timedelta(minutes=15)
 STALE_AFTER = BAR_INTERVAL * 2
 
 Liquidity = Literal["LOW", "NORMAL", "HIGH"]
+# Which gaps between bars are normal market closures rather than missing data.
+#   "24x7": none (crypto, and the simulated demo series).
+#   "fx":   the weekend close and the Christmas / New Year holidays.
+MarketCalendar = Literal["24x7", "fx"]
+MAX_WEEKEND_GAP = timedelta(hours=72)
+MAX_HOLIDAY_GAP = timedelta(hours=48)
+_HOLIDAYS = {(12, 24), (12, 25), (12, 26), (12, 31), (1, 1), (1, 2)}
 
 _SESSION_LIQUIDITY: dict[Session, Liquidity] = {
     "asia": "NORMAL",
@@ -44,7 +51,11 @@ def session_for(ts: datetime) -> Session:
     return "off_hours"
 
 
-def assess(candles: Sequence[MarketCandle], now: datetime | None = None) -> MarketContext:
+def assess(
+    candles: Sequence[MarketCandle],
+    now: datetime | None = None,
+    calendar: MarketCalendar = "24x7",
+) -> MarketContext:
     """Build the context for the newest candle.
 
     ``now`` defaults to the newest candle's timestamp, which is what a cycle running on
@@ -64,7 +75,7 @@ def assess(candles: Sequence[MarketCandle], now: datetime | None = None) -> Mark
     elif len(candles) < MIN_BARS:
         quality = "DEGRADED"
         note = f"Only {len(candles)} bars; {MIN_BARS} required."
-    elif _has_gap(candles):
+    elif _has_gap(candles, calendar):
         quality = "DEGRADED"
         note = "Gap or out-of-order bars in the series."
     else:
@@ -73,9 +84,34 @@ def assess(candles: Sequence[MarketCandle], now: datetime | None = None) -> Mark
     return MarketContext(session, liquidity, _SPREAD_PCT[liquidity], quality, note)
 
 
-def _has_gap(candles: Sequence[MarketCandle]) -> bool:
+def is_market_closure(prev: datetime, cur: datetime, calendar: MarketCalendar) -> bool:
+    """True if the time between two consecutive bars is a scheduled closure, not lost data.
+
+    Timestamps should be UTC. Broker server time (often UTC+2/+3) still works for the
+    weekend rule, because the close and the reopen stay on Fri–Sun / Sat–Mon either way.
+    """
+    if calendar == "24x7":
+        return False
+    step = cur - prev
+    weekend = prev.weekday() in (4, 5, 6) and cur.weekday() in (5, 6, 0) and step <= MAX_WEEKEND_GAP
+    if weekend:
+        return True
+    if step <= MAX_HOLIDAY_GAP:
+        day = prev.date()
+        while day <= cur.date():
+            if (day.month, day.day) in _HOLIDAYS:
+                return True
+            day += timedelta(days=1)
+    return False
+
+
+def _has_gap(candles: Sequence[MarketCandle], calendar: MarketCalendar = "24x7") -> bool:
     for prev, cur in zip(candles[-MIN_BARS:-1], candles[-MIN_BARS + 1 :], strict=False):
         step = cur.timestamp - prev.timestamp
-        if step <= timedelta(0) or step > BAR_INTERVAL * 1.5:
+        if step <= timedelta(0):
+            return True
+        if step > BAR_INTERVAL * 1.5 and not is_market_closure(
+            prev.timestamp, cur.timestamp, calendar
+        ):
             return True
     return False
