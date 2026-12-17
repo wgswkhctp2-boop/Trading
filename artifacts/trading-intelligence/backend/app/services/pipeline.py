@@ -1,0 +1,117 @@
+"""One pipeline cycle (architecture v2, section 4.3).
+
+analytics -> decision engine -> [critic, only on an entry candidate, only if enabled]
+-> risk gate -> execution sink (DemoSink only).
+"""
+
+import logging
+from collections.abc import Callable
+
+from app.analytics import AnalyticsSignalSource
+from app.core.settings import settings
+from app.decision.engine import RuleDecisionEngine
+from app.decision.llm_critic import ClaudeCritic, apply_review
+from app.decision.risk_gate import HardRiskGate
+from app.domain.ports import (
+    AccountSource,
+    CandleSource,
+    Critic,
+    DecisionEngine,
+    ExecutionSink,
+    RiskGate,
+    SignalSource,
+)
+from app.domain.schemas import CriticReview, PipelineRun, RiskSettings
+from app.services.demo_trading import DemoSink, demo_trading_service
+
+logger = logging.getLogger(__name__)
+
+CANDLES_PER_CYCLE = 300
+
+
+class TradingPipeline:
+    def __init__(
+        self,
+        candles: CandleSource,
+        account: AccountSource,
+        signal_source: SignalSource,
+        engine: DecisionEngine,
+        risk_gate: RiskGate,
+        sink: ExecutionSink,
+        risk_settings: Callable[[], RiskSettings],
+        critic: Critic | None = None,
+        entry_threshold: float | None = None,
+    ) -> None:
+        self.candles = candles
+        self.account = account
+        self.signal_source = signal_source
+        self.engine = engine
+        self.risk_gate = risk_gate
+        self.sink = sink
+        self.risk_settings = risk_settings
+        self.critic = critic
+        self.entry_threshold = (
+            entry_threshold
+            if entry_threshold is not None
+            else getattr(engine, "entry_threshold", 0.0)
+        )
+
+    def run(self, symbol: str) -> PipelineRun:
+        symbol = symbol.upper()
+        series = self.candles.get_candles(symbol, CANDLES_PER_CYCLE)
+        cycle_id = f"{symbol}-{series[-1].timestamp:%Y%m%dT%H%M}" if series else f"{symbol}-empty"
+        report = self.signal_source.compute(series, symbol, cycle_id)
+        account = self.account.get_account_state()
+
+        decision = self.engine.decide(report.signals, report.regime, report.volatility, account)
+
+        review: CriticReview | None = None
+        if decision.action != "HOLD" and decision.requiresCritic and self.critic is not None:
+            review = self.critic.review(decision, report)
+            decision = apply_review(decision, review, self.entry_threshold)
+
+        verdict = self.risk_gate.check(decision, report.volatility, account, self.risk_settings())
+        execution = self.sink.submit(decision, verdict) if verdict.approved else None
+
+        logger.info(
+            "cycle=%s action=%s confidence=%.4f critic=%s approved=%s size=%.4f%%",
+            cycle_id,
+            decision.action,
+            decision.confidence,
+            review.verdict if review else "off",
+            verdict.approved,
+            verdict.finalSizePercent,
+        )
+        return PipelineRun(
+            cycleId=cycle_id,
+            symbol=symbol,
+            ts=report.ts,
+            signals=report.signals,
+            regime=report.regime,
+            volatility=report.volatility,
+            decision=decision,
+            critic=review,
+            verdict=verdict,
+            execution=execution,
+        )
+
+
+def build_critic() -> Critic | None:
+    """The critic exists only when AGENTS_ENABLED=true; otherwise there is no LLM in the path."""
+    return ClaudeCritic(settings.critic_model) if settings.agents_enabled else None
+
+
+def build_demo_pipeline(critic: Critic | None = None) -> TradingPipeline:
+    return TradingPipeline(
+        candles=demo_trading_service,
+        account=demo_trading_service,
+        signal_source=AnalyticsSignalSource(),
+        engine=RuleDecisionEngine(),
+        risk_gate=HardRiskGate(),
+        sink=DemoSink(),
+        risk_settings=demo_trading_service.get_risk_settings,
+        critic=critic,
+    )
+
+
+demo_pipeline = build_demo_pipeline(build_critic())

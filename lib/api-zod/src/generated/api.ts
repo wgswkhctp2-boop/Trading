@@ -273,3 +273,118 @@ export const GetTradingSystemStatusResponse = zod.object({
 })
 
 
+/**
+ * Deterministic analytics, rule-based decision and hard risk gate on simulated data. The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
+ * @summary Run one simulated 15m pipeline cycle
+ */
+export const runTradingPipelineBodySymbolMax = 16;
+
+
+
+export const RunTradingPipelineBody = zod.object({
+  "symbol": zod.string().min(1).max(runTradingPipelineBodySymbolMax)
+})
+
+export const runTradingPipelineResponseSignalsItemConvictionMin = 0;
+export const runTradingPipelineResponseSignalsItemConvictionMax = 1;
+
+export const runTradingPipelineResponseSignalsItemEvidenceMax = 5;
+
+export const runTradingPipelineResponseRegimeAtrPctMin = 0;
+
+export const runTradingPipelineResponseVolatilityBandWidthPctMin = 0;
+
+export const runTradingPipelineResponseVolatilitySizeMultiplierMin = 0.25;
+export const runTradingPipelineResponseVolatilitySizeMultiplierMax = 1;
+
+export const runTradingPipelineResponseDecisionConfidenceMin = 0;
+export const runTradingPipelineResponseDecisionConfidenceMax = 1;
+
+export const runTradingPipelineResponseCriticOneConfidenceBeforeMin = 0;
+export const runTradingPipelineResponseCriticOneConfidenceBeforeMax = 1;
+
+export const runTradingPipelineResponseCriticOneConfidenceAfterMin = 0;
+export const runTradingPipelineResponseCriticOneConfidenceAfterMax = 1;
+
+export const runTradingPipelineResponseVerdictFinalSizePercentMin = 0;
+export const runTradingPipelineResponseVerdictFinalSizePercentMax = 0.5;
+
+export const runTradingPipelineResponseVerdictFinalRiskAmountMin = 0;
+
+export const runTradingPipelineResponseVerdictSizeMultiplierMin = 0;
+export const runTradingPipelineResponseVerdictSizeMultiplierMax = 1;
+
+
+
+export const RunTradingPipelineResponse = zod.object({
+  "cycleId": zod.string(),
+  "symbol": zod.string(),
+  "interval": zod.enum(['15m']),
+  "ts": zod.coerce.date(),
+  "mode": zod.enum(['DEMO']),
+  "dataLabel": zod.enum(['SIMULATED']),
+  "signals": zod.array(zod.object({
+  "agentId": zod.enum(['trend-hunter', 'volatility-analyst', 'pattern-hunter', 'market-analyst']),
+  "cycleId": zod.string(),
+  "symbol": zod.string(),
+  "ts": zod.coerce.date(),
+  "direction": zod.enum(['LONG', 'SHORT', 'NEUTRAL']),
+  "conviction": zod.number().min(runTradingPipelineResponseSignalsItemConvictionMin).max(runTradingPipelineResponseSignalsItemConvictionMax),
+  "horizon": zod.string(),
+  "regimeOk": zod.boolean(),
+  "evidence": zod.array(zod.string()).min(1).max(runTradingPipelineResponseSignalsItemEvidenceMax),
+  "invalidation": zod.object({
+  "priceLevel": zod.number().nullable(),
+  "condition": zod.string()
+}),
+  "dataQuality": zod.enum(['OK', 'DEGRADED', 'STALE']),
+  "moduleVersion": zod.string(),
+  "patternsDetected": zod.array(zod.string()),
+  "dataLabel": zod.enum(['SIMULATED'])
+})),
+  "regime": zod.object({
+  "structure": zod.enum(['trend_up', 'trend_down', 'range', 'expansion', 'contraction']),
+  "keyLevels": zod.array(zod.number()),
+  "atrPct": zod.number().min(runTradingPipelineResponseRegimeAtrPctMin),
+  "session": zod.enum(['asia', 'london', 'new_york', 'off_hours'])
+}),
+  "volatility": zod.object({
+  "regime": zod.enum(['low', 'normal', 'high', 'extreme']),
+  "expansion": zod.boolean(),
+  "bandWidthPct": zod.number().min(runTradingPipelineResponseVolatilityBandWidthPctMin),
+  "sizeMultiplier": zod.number().min(runTradingPipelineResponseVolatilitySizeMultiplierMin).max(runTradingPipelineResponseVolatilitySizeMultiplierMax)
+}),
+  "decision": zod.object({
+  "cycleId": zod.string(),
+  "symbol": zod.string(),
+  "action": zod.enum(['ENTER_LONG', 'ENTER_SHORT', 'HOLD']),
+  "confidence": zod.number().min(runTradingPipelineResponseDecisionConfidenceMin).max(runTradingPipelineResponseDecisionConfidenceMax),
+  "citedSignals": zod.array(zod.enum(['trend-hunter', 'volatility-analyst', 'pattern-hunter', 'market-analyst'])),
+  "rationale": zod.string(),
+  "requiresCritic": zod.boolean()
+}).describe('Direction and confidence only; position size is created by the risk gate.'),
+  "critic": zod.union([zod.object({
+  "verdict": zod.enum(['PASS', 'LOWER', 'VETO']),
+  "confidenceBefore": zod.number().min(runTradingPipelineResponseCriticOneConfidenceBeforeMin).max(runTradingPipelineResponseCriticOneConfidenceBeforeMax),
+  "confidenceAfter": zod.number().min(runTradingPipelineResponseCriticOneConfidenceAfterMin).max(runTradingPipelineResponseCriticOneConfidenceAfterMax),
+  "note": zod.string(),
+  "model": zod.string()
+}),zod.null()]),
+  "verdict": zod.object({
+  "approved": zod.boolean(),
+  "finalSizePercent": zod.number().min(runTradingPipelineResponseVerdictFinalSizePercentMin).max(runTradingPipelineResponseVerdictFinalSizePercentMax),
+  "finalRiskAmount": zod.number().min(runTradingPipelineResponseVerdictFinalRiskAmountMin),
+  "sizeMultiplier": zod.number().min(runTradingPipelineResponseVerdictSizeMultiplierMin).max(runTradingPipelineResponseVerdictSizeMultiplierMax),
+  "reasons": zod.array(zod.string()),
+  "vetoReason": zod.string().nullable()
+}),
+  "execution": zod.union([zod.object({
+  "sink": zod.enum(['demo']),
+  "accepted": zod.boolean(),
+  "orderId": zod.string().nullable(),
+  "note": zod.string(),
+  "dataLabel": zod.enum(['SIMULATED'])
+}),zod.null()])
+})
+
+

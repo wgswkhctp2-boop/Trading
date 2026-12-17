@@ -12,6 +12,8 @@ tags:
     description: Health operations
   - name: trading
     description: Simulated market and agent intelligence
+  - name: pipeline
+    description: Architecture v2 cycle (deterministic analytics, rule decision, hard risk gate)
 paths:
   /healthz:
     get:
@@ -192,6 +194,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemStatus"
+  /trading/pipeline/run:
+    post:
+      operationId: runTradingPipeline
+      tags: [pipeline]
+      summary: Run one simulated 15m pipeline cycle
+      description: >-
+        Deterministic analytics, rule-based decision and hard risk gate on simulated data.
+        The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry
+        candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineRunInput"
+      responses:
+        "200":
+          description: Signals, regime, decision and risk verdict for one cycle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "404":
+          description: Instrument is not available in demo mode
 components:
   schemas:
     HealthStatus:
@@ -395,4 +421,125 @@ components:
         name: { type: string }
         status: { type: string, enum: [READY, PLANNED, NOT_CONFIGURED] }
         note: { type: string }
-
+    Invalidation:
+      type: object
+      required: [priceLevel, condition]
+      properties:
+        priceLevel: { type: [number, "null"] }
+        condition: { type: string }
+    Signal:
+      type: object
+      required: [agentId, cycleId, symbol, ts, direction, conviction, horizon, regimeOk, evidence, invalidation, dataQuality, moduleVersion, patternsDetected, dataLabel]
+      properties:
+        agentId: { type: string, enum: [trend-hunter, volatility-analyst, pattern-hunter, market-analyst] }
+        cycleId: { type: string }
+        symbol: { type: string }
+        ts: { type: string, format: date-time }
+        direction: { type: string, enum: [LONG, SHORT, NEUTRAL] }
+        conviction: { type: number, minimum: 0, maximum: 1 }
+        horizon: { type: string }
+        regimeOk: { type: boolean }
+        evidence:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items: { type: string }
+        invalidation: { $ref: "#/components/schemas/Invalidation" }
+        dataQuality: { type: string, enum: [OK, DEGRADED, STALE] }
+        moduleVersion: { type: string }
+        patternsDetected:
+          type: array
+          items: { type: string }
+        dataLabel: { type: string, enum: [SIMULATED] }
+    RegimeMap:
+      type: object
+      required: [structure, keyLevels, atrPct, session]
+      properties:
+        structure: { type: string, enum: [trend_up, trend_down, range, expansion, contraction] }
+        keyLevels:
+          type: array
+          items: { type: number }
+        atrPct: { type: number, minimum: 0 }
+        session: { type: string, enum: [asia, london, new_york, off_hours] }
+    VolatilityState:
+      type: object
+      required: [regime, expansion, bandWidthPct, sizeMultiplier]
+      properties:
+        regime: { type: string, enum: [low, normal, high, extreme] }
+        expansion: { type: boolean }
+        bandWidthPct: { type: number, minimum: 0 }
+        sizeMultiplier: { type: number, minimum: 0.25, maximum: 1 }
+    Decision:
+      type: object
+      description: Direction and confidence only; position size is created by the risk gate.
+      required: [cycleId, symbol, action, confidence, citedSignals, rationale, requiresCritic]
+      properties:
+        cycleId: { type: string }
+        symbol: { type: string }
+        action: { type: string, enum: [ENTER_LONG, ENTER_SHORT, HOLD] }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        citedSignals:
+          type: array
+          items: { type: string, enum: [trend-hunter, volatility-analyst, pattern-hunter, market-analyst] }
+        rationale: { type: string }
+        requiresCritic: { type: boolean }
+    CriticReview:
+      type: object
+      required: [verdict, confidenceBefore, confidenceAfter, note, model]
+      properties:
+        verdict: { type: string, enum: [PASS, LOWER, VETO] }
+        confidenceBefore: { type: number, minimum: 0, maximum: 1 }
+        confidenceAfter: { type: number, minimum: 0, maximum: 1 }
+        note: { type: string }
+        model: { type: string }
+    Verdict:
+      type: object
+      required: [approved, finalSizePercent, finalRiskAmount, sizeMultiplier, reasons, vetoReason]
+      properties:
+        approved: { type: boolean }
+        finalSizePercent: { type: number, minimum: 0, maximum: 0.5 }
+        finalRiskAmount: { type: number, minimum: 0 }
+        sizeMultiplier: { type: number, minimum: 0, maximum: 1 }
+        reasons:
+          type: array
+          items: { type: string }
+        vetoReason: { type: [string, "null"] }
+    ExecutionReport:
+      type: object
+      required: [sink, accepted, orderId, note, dataLabel]
+      properties:
+        sink: { type: string, enum: [demo] }
+        accepted: { type: boolean }
+        orderId: { type: [string, "null"] }
+        note: { type: string }
+        dataLabel: { type: string, enum: [SIMULATED] }
+    PipelineRunInput:
+      type: object
+      required: [symbol]
+      properties:
+        symbol: { type: string, minLength: 1, maxLength: 16 }
+    PipelineRun:
+      type: object
+      required: [cycleId, symbol, interval, ts, mode, dataLabel, signals, regime, volatility, decision, critic, verdict, execution]
+      properties:
+        cycleId: { type: string }
+        symbol: { type: string }
+        interval: { type: string, enum: [15m] }
+        ts: { type: string, format: date-time }
+        mode: { type: string, enum: [DEMO] }
+        dataLabel: { type: string, enum: [SIMULATED] }
+        signals:
+          type: array
+          items: { $ref: "#/components/schemas/Signal" }
+        regime: { $ref: "#/components/schemas/RegimeMap" }
+        volatility: { $ref: "#/components/schemas/VolatilityState" }
+        decision: { $ref: "#/components/schemas/Decision" }
+        critic:
+          anyOf:
+            - $ref: "#/components/schemas/CriticReview"
+            - type: "null"
+        verdict: { $ref: "#/components/schemas/Verdict" }
+        execution:
+          anyOf:
+            - $ref: "#/components/schemas/ExecutionReport"
+            - type: "null"

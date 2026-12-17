@@ -15,8 +15,9 @@ import {
   useGetRiskSettings, getGetRiskSettingsQueryKey,
   useUpdateRiskSettings,
   useGetTradingSystemStatus, getGetTradingSystemStatusQueryKey,
+  useRunTradingPipeline,
 } from '@workspace/api-client-react';
-import type { BacktestResult, RiskSettingsInput } from '@workspace/api-client-react';
+import type { BacktestResult, PipelineRun, RiskSettingsInput } from '@workspace/api-client-react';
 import {
   Activity, ArrowRight, BarChart3, Bell, Bot, BrainCircuit, CircleHelp, Clock3, Database, Layers3,
   LineChart, Menu, MessageSquareText, MoreHorizontal, RefreshCw, Settings2, Shield,
@@ -28,7 +29,7 @@ import type { ReactNode } from 'react';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const routes = [
   { path: '/', label: 'Overview', icon: Layers3 },
-  { path: '/agents', label: 'Agent desk', icon: Bot },
+  { path: '/agents', label: 'Analytics desk', icon: Bot },
   { path: '/market', label: 'Market lab', icon: LineChart },
   { path: '/strategies', label: 'Strategies', icon: BrainCircuit },
   { path: '/collaboration', label: 'Debate room', icon: MessageSquareText },
@@ -161,10 +162,34 @@ function SignalsStrip() {
 }
 function Agents() {
   const q = useGetTradingAgents({ query: { queryKey: getGetTradingAgentsQueryKey() } });
-  return <State loading={q.isLoading} error={q.isError}><PageHead eyebrow="Research collective / 02" title="Agent desk" detail="Eight focused research perspectives. Every read is an analysis, never an instruction." right={<Tag tone="green">SIMULATED ANALYSIS</Tag>} />
-    <div className="mb-4 flex flex-wrap gap-2"><div className="panel flex items-center gap-2 px-3 py-2 text-[10px] text-slate-400"><Bot size={14} className="text-emerald-300" /> {q.data?.length ?? '—'} research agents</div><div className="panel flex items-center gap-2 px-3 py-2 text-[10px] text-slate-400"><Clock3 size={14} className="text-amber-300" /> Latest runs shown from API</div></div>
+  return <State loading={q.isLoading} error={q.isError}><PageHead eyebrow="Research collective / 02" title="Analytics desk" detail="Deterministic analysis modules feed a rule-based decision and a hard risk gate. Every read is an analysis, never an instruction." right={<Tag tone="green">SIMULATED ANALYSIS</Tag>} />
+    <PipelinePanel />
+    <div className="mb-4 flex flex-wrap gap-2"><div className="panel flex items-center gap-2 px-3 py-2 text-[10px] text-slate-400"><Bot size={14} className="text-emerald-300" /> {q.data?.length ?? '—'} roles in the roster (descriptive)</div><div className="panel flex items-center gap-2 px-3 py-2 text-[10px] text-slate-400"><Clock3 size={14} className="text-amber-300" /> Latest runs shown from API</div></div>
     <State loading={q.isLoading} error={q.isError} empty={!q.data?.length}><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{q.data?.map((a, i) => <article key={a.id} className="panel fade-in p-4" style={{ animationDelay: `${i * 40}ms` }} data-testid={`agent-card-${a.id}`}><div className="flex items-start justify-between"><div className="flex gap-3"><div className="grid h-9 w-9 place-items-center rounded border border-[#304138] bg-[#17211d] text-emerald-300"><Bot size={17} /></div><div><h2 className="text-[12px] font-semibold text-slate-200">{a.name}</h2><div className="mt-1 text-[10px] text-slate-500">{a.specialty}</div></div></div><Tag tone={a.status === 'ANALYZING' ? 'green' : a.status === 'PAUSED' ? 'amber' : 'muted'}>{titleCase(a.status)}</Tag></div><p className="mt-4 min-h-[46px] text-[11px] leading-relaxed text-slate-400">{a.summary}</p><div className="mt-4 flex items-center justify-between border-t border-border pt-3"><div className="flex items-center gap-2"><span className="mono text-[9px] text-slate-600">CONFIDENCE</span><span className="mono text-[10px] text-slate-300">{a.confidence}%</span><div className="h-1 w-14 overflow-hidden rounded bg-slate-800"><div className="h-full rounded bg-emerald-300/70" style={{ width: `${a.confidence}%` }} /></div></div><span className="mono text-[9px] text-slate-600">{dateTime(a.lastRun)}</span></div></article>)}</div></State>
   </State>;
+}
+const PIPELINE_SYMBOLS = ['SPX', 'SPY', 'QQQ', 'NVDA', 'AAPL', 'EURUSD', 'BTCUSD', 'ETH-USD'];
+const MODULE_NAMES: Record<string, string> = { 'trend-hunter': 'Trend Hunter', 'volatility-analyst': 'Volatility Analyst', 'pattern-hunter': 'Pattern Hunter', 'market-analyst': 'Market Analyst' };
+function PipelinePanel() {
+  const pipeline = useRunTradingPipeline();
+  const [symbol, setSymbol] = useState('SPX');
+  const [run, setRun] = useState<PipelineRun | null>(null);
+  const go = () => pipeline.mutate({ data: { symbol } }, { onSuccess: setRun });
+  const action = run?.decision.action;
+  return <Panel title="Pipeline cycle · 15m" className="mb-4" meta={<div className="flex items-center gap-2 text-[10px]"><select aria-label="Pipeline instrument" value={symbol} onChange={(e) => setSymbol(e.target.value)} className="h-7 rounded border border-border bg-[#101319] px-2 mono text-[10px] text-slate-300" data-testid="select-pipeline-symbol">{PIPELINE_SYMBOLS.map((s) => <option key={s} value={s}>{s}</option>)}</select><button onClick={go} disabled={pipeline.isPending} className="inline-flex h-7 items-center gap-1.5 rounded border border-emerald-800/60 bg-emerald-900/20 px-2.5 text-[10px] text-emerald-300 hover:text-emerald-100 disabled:opacity-50" data-testid="button-run-pipeline"><RefreshCw size={11} className={pipeline.isPending ? 'animate-spin' : ''} /> Run cycle</button></div>}>
+    {pipeline.isError && <div className="mb-3 rounded border border-rose-900/50 bg-rose-950/20 p-3 text-[10px] text-rose-200" data-testid="pipeline-error">The pipeline run failed. Check the demo API connection, then retry.</div>}
+    {!run && !pipeline.isError && <p className="text-[11px] text-slate-500">Runs analytics → rule decision → risk gate on simulated 15m candles. No LLM is called unless the critic is enabled on the server; approved decisions are only recorded by the demo sink.</p>}
+    {run && <div data-testid="pipeline-result">
+      <div className="grid gap-3 md:grid-cols-4">
+        <div className="rounded border border-border bg-[#12161c] p-3"><div className="mono text-[9px] uppercase tracking-wider text-slate-600">Decision</div><div className="mt-2 flex items-center gap-2"><Tag tone={action === 'ENTER_LONG' ? 'green' : action === 'ENTER_SHORT' ? 'red' : 'muted'}>{titleCase(action ?? '')}</Tag><span className="mono text-[11px] text-slate-300">{(run.decision.confidence * 100).toFixed(1)}%</span></div><p className="mt-2 text-[10px] leading-relaxed text-slate-500">{run.decision.rationale}</p></div>
+        <div className="rounded border border-border bg-[#12161c] p-3"><div className="mono text-[9px] uppercase tracking-wider text-slate-600">Risk gate</div><div className="mt-2 flex items-center gap-2"><Tag tone={run.verdict.approved ? 'green' : 'amber'}>{run.verdict.approved ? 'Approved' : 'Veto'}</Tag><span className="mono text-[11px] text-slate-300">{run.verdict.finalSizePercent.toFixed(3)}% · {money(run.verdict.finalRiskAmount)}</span></div><p className="mt-2 text-[10px] leading-relaxed text-slate-500">{run.verdict.vetoReason ?? run.verdict.reasons.at(-1)}</p></div>
+        <div className="rounded border border-border bg-[#12161c] p-3"><div className="mono text-[9px] uppercase tracking-wider text-slate-600">Regime</div><div className="mt-2 text-[11px] text-slate-300">{titleCase(run.regime.structure)} · {titleCase(run.regime.session)}</div><div className="mt-1 mono text-[9px] text-slate-600">ATR {run.regime.atrPct.toFixed(3)}%</div></div>
+        <div className="rounded border border-border bg-[#12161c] p-3"><div className="mono text-[9px] uppercase tracking-wider text-slate-600">Volatility</div><div className="mt-2 text-[11px] text-slate-300">{titleCase(run.volatility.regime)}{run.volatility.expansion ? ' · expanding' : ''}</div><div className="mt-1 mono text-[9px] text-slate-600">size × {run.volatility.sizeMultiplier} · critic {run.critic ? titleCase(run.critic.verdict) : 'off'}</div></div>
+      </div>
+      <div className="mt-3"><DataTable headers={['Module', 'Direction', 'Conviction', 'Regime OK', 'Evidence']} testId="table-pipeline-signals">{run.signals.map((s) => <tr key={s.agentId} className="border-b border-border/70 last:border-0" data-testid={`pipeline-signal-${s.agentId}`}><td className="px-3 py-2.5 text-[11px] text-slate-200">{MODULE_NAMES[s.agentId] ?? s.agentId}</td><td className="px-3 py-2.5"><Tag tone={s.direction === 'LONG' ? 'green' : s.direction === 'SHORT' ? 'red' : 'muted'}>{titleCase(s.direction)}</Tag></td><td className="px-3 py-2.5 mono text-[10px] text-slate-300">{s.conviction.toFixed(2)}</td><td className="px-3 py-2.5 mono text-[10px] text-slate-400">{s.regimeOk ? 'yes' : 'no'}</td><td className="px-3 py-2.5 text-[10px] text-slate-500">{s.evidence[0]}{s.patternsDetected.length ? ` (${s.patternsDetected.join(', ')})` : ''}</td></tr>)}</DataTable></div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 mono text-[9px] text-slate-600"><span>CYCLE {run.cycleId} · {dateTime(run.ts)}</span><SimStamp label={run.dataLabel} /></div>
+    </div>}
+  </Panel>;
 }
 function Market() {
   const [symbol, setSymbol] = useState('SPY');

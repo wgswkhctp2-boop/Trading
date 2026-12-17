@@ -52,8 +52,9 @@ def service_root() -> HealthStatus:
 
 @app.on_event("startup")
 def enforce_demo_boundary() -> None:
-    if not settings.demo_mode or settings.trading_execution_enabled:
+    if not settings.demo_mode or settings.trading_execution_enabled or not settings.debate_offline:
         raise RuntimeError(
-            "This build requires DEMO_MODE=true and TRADING_EXECUTION_ENABLED=false."
+            "This build requires DEMO_MODE=true, TRADING_EXECUTION_ENABLED=false "
+            "and DEBATE_OFFLINE=true."
         )
     print_agent_initialization()
