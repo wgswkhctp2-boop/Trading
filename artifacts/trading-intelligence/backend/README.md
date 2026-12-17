@@ -39,6 +39,26 @@ AGENTS_ENABLED=true python -m app.research.backtest --symbol SPX --compare-criti
 python -m app.research.debate --symbols SPX NVDA --out research_logs/debate.jsonl
 ```
 
+### Backtesting on historical data
+
+Export M15 (or M1/M5) bars from MetaTrader 5 — in the Symbols window choose the symbol,
+open the Bars tab, request the date range and press Export — then run:
+
+```sh
+python -m app.research.backtest --csv data/EURUSD.csv --tz-offset-hours 2 \
+    --start 2023-01-01 --end 2025-01-01
+```
+
+- `--tz-offset-hours`: the broker's server-time offset from UTC (often 2 or 3; check the
+  time shown in Market Watch against UTC). Sessions are classified in UTC.
+- `--calendar fx` (the default for CSV) treats the weekend close and Christmas / New Year as
+  normal closures; any other missing bars still mark the data DEGRADED and force HOLD.
+  Use `--calendar 24x7` for crypto.
+- MT5 tab-separated exports, MT4-style headerless CSVs and generic
+  `timestamp,open,high,low,close` files are accepted, in UTF-8 or UTF-16. Invalid rows are
+  dropped and counted in the `load` section of the output; nothing is filled in.
+- Check `degraded_cycles` in the result: a high count means gaps in the data, not a quiet market.
+
 The critic, the `--compare-critic` run and the debate script call the Claude API: install
 `.[critic]` and sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`).
 
@@ -55,6 +75,7 @@ python -m pytest
 - `app/analytics/` — deterministic features, trend, volatility, structure, patterns, context
 - `app/decision/` — rule engine, hard risk gate, optional LLM critic
 - `app/research/` — offline backtest and debate scripts
+- `app/data/` — CSV loader for historical candles (offline research only)
 - `app/agents/` — roster shown in the UI (descriptive metadata only) and collaboration examples
 - `app/connectors/` — integration boundaries; MetaTrader 5 is deliberately unavailable
 - `app/core/` — environment-backed settings and safe defaults

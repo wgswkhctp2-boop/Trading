@@ -34,8 +34,9 @@ def compute(
     cycle_id: str,
     now: datetime | None = None,
     extra_pattern_claims: Iterable[PatternClaim] = (),
+    calendar: context.MarketCalendar = "24x7",
 ) -> AnalyticsReport:
-    ctx = context.assess(candles, now)
+    ctx = context.assess(candles, now, calendar)
     ts = candles[-1].timestamp if candles else (now or datetime.min)
     if len(candles) < MIN_BARS or ctx.data_quality == "STALE":
         return _fail_closed(candles, symbol, cycle_id, ts, ctx)
