@@ -332,6 +332,271 @@ export interface SystemStatus {
   integrations: IntegrationStatus[];
 }
 
+export interface Invalidation {
+  /** @nullable */
+  priceLevel: number | null;
+  condition: string;
+}
+
+export type SignalAgentId = typeof SignalAgentId[keyof typeof SignalAgentId];
+
+
+export const SignalAgentId = {
+  'trend-hunter': 'trend-hunter',
+  'volatility-analyst': 'volatility-analyst',
+  'pattern-hunter': 'pattern-hunter',
+  'market-analyst': 'market-analyst',
+} as const;
+
+export type SignalDirection = typeof SignalDirection[keyof typeof SignalDirection];
+
+
+export const SignalDirection = {
+  LONG: 'LONG',
+  SHORT: 'SHORT',
+  NEUTRAL: 'NEUTRAL',
+} as const;
+
+export type SignalDataQuality = typeof SignalDataQuality[keyof typeof SignalDataQuality];
+
+
+export const SignalDataQuality = {
+  OK: 'OK',
+  DEGRADED: 'DEGRADED',
+  STALE: 'STALE',
+} as const;
+
+export type SignalDataLabel = typeof SignalDataLabel[keyof typeof SignalDataLabel];
+
+
+export const SignalDataLabel = {
+  SIMULATED: 'SIMULATED',
+} as const;
+
+export interface Signal {
+  agentId: SignalAgentId;
+  cycleId: string;
+  symbol: string;
+  ts: string;
+  direction: SignalDirection;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  conviction: number;
+  horizon: string;
+  regimeOk: boolean;
+  /**
+     * @minItems 1
+     * @maxItems 5
+     */
+  evidence: string[];
+  invalidation: Invalidation;
+  dataQuality: SignalDataQuality;
+  moduleVersion: string;
+  patternsDetected: string[];
+  dataLabel: SignalDataLabel;
+}
+
+export type RegimeMapStructure = typeof RegimeMapStructure[keyof typeof RegimeMapStructure];
+
+
+export const RegimeMapStructure = {
+  trend_up: 'trend_up',
+  trend_down: 'trend_down',
+  range: 'range',
+  expansion: 'expansion',
+  contraction: 'contraction',
+} as const;
+
+export type RegimeMapSession = typeof RegimeMapSession[keyof typeof RegimeMapSession];
+
+
+export const RegimeMapSession = {
+  asia: 'asia',
+  london: 'london',
+  new_york: 'new_york',
+  off_hours: 'off_hours',
+} as const;
+
+export interface RegimeMap {
+  structure: RegimeMapStructure;
+  keyLevels: number[];
+  /** @minimum 0 */
+  atrPct: number;
+  session: RegimeMapSession;
+}
+
+export type VolatilityStateRegime = typeof VolatilityStateRegime[keyof typeof VolatilityStateRegime];
+
+
+export const VolatilityStateRegime = {
+  low: 'low',
+  normal: 'normal',
+  high: 'high',
+  extreme: 'extreme',
+} as const;
+
+export interface VolatilityState {
+  regime: VolatilityStateRegime;
+  expansion: boolean;
+  /** @minimum 0 */
+  bandWidthPct: number;
+  /**
+     * @minimum 0.25
+     * @maximum 1
+     */
+  sizeMultiplier: number;
+}
+
+export type DecisionAction = typeof DecisionAction[keyof typeof DecisionAction];
+
+
+export const DecisionAction = {
+  ENTER_LONG: 'ENTER_LONG',
+  ENTER_SHORT: 'ENTER_SHORT',
+  HOLD: 'HOLD',
+} as const;
+
+export type DecisionCitedSignalsItem = typeof DecisionCitedSignalsItem[keyof typeof DecisionCitedSignalsItem];
+
+
+export const DecisionCitedSignalsItem = {
+  'trend-hunter': 'trend-hunter',
+  'volatility-analyst': 'volatility-analyst',
+  'pattern-hunter': 'pattern-hunter',
+  'market-analyst': 'market-analyst',
+} as const;
+
+/**
+ * Direction and confidence only; position size is created by the risk gate.
+ */
+export interface Decision {
+  cycleId: string;
+  symbol: string;
+  action: DecisionAction;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  confidence: number;
+  citedSignals: DecisionCitedSignalsItem[];
+  rationale: string;
+  requiresCritic: boolean;
+}
+
+export type CriticReviewVerdict = typeof CriticReviewVerdict[keyof typeof CriticReviewVerdict];
+
+
+export const CriticReviewVerdict = {
+  PASS: 'PASS',
+  LOWER: 'LOWER',
+  VETO: 'VETO',
+} as const;
+
+export interface CriticReview {
+  verdict: CriticReviewVerdict;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  confidenceBefore: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  confidenceAfter: number;
+  note: string;
+  model: string;
+}
+
+export interface Verdict {
+  approved: boolean;
+  /**
+     * @minimum 0
+     * @maximum 0.5
+     */
+  finalSizePercent: number;
+  /** @minimum 0 */
+  finalRiskAmount: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  sizeMultiplier: number;
+  reasons: string[];
+  /** @nullable */
+  vetoReason: string | null;
+}
+
+export type ExecutionReportSink = typeof ExecutionReportSink[keyof typeof ExecutionReportSink];
+
+
+export const ExecutionReportSink = {
+  demo: 'demo',
+} as const;
+
+export type ExecutionReportDataLabel = typeof ExecutionReportDataLabel[keyof typeof ExecutionReportDataLabel];
+
+
+export const ExecutionReportDataLabel = {
+  SIMULATED: 'SIMULATED',
+} as const;
+
+export interface ExecutionReport {
+  sink: ExecutionReportSink;
+  accepted: boolean;
+  /** @nullable */
+  orderId: string | null;
+  note: string;
+  dataLabel: ExecutionReportDataLabel;
+}
+
+export interface PipelineRunInput {
+  /**
+     * @minLength 1
+     * @maxLength 16
+     */
+  symbol: string;
+}
+
+export type PipelineRunInterval = typeof PipelineRunInterval[keyof typeof PipelineRunInterval];
+
+
+export const PipelineRunInterval = {
+  '15m': '15m',
+} as const;
+
+export type PipelineRunMode = typeof PipelineRunMode[keyof typeof PipelineRunMode];
+
+
+export const PipelineRunMode = {
+  DEMO: 'DEMO',
+} as const;
+
+export type PipelineRunDataLabel = typeof PipelineRunDataLabel[keyof typeof PipelineRunDataLabel];
+
+
+export const PipelineRunDataLabel = {
+  SIMULATED: 'SIMULATED',
+} as const;
+
+export interface PipelineRun {
+  cycleId: string;
+  symbol: string;
+  interval: PipelineRunInterval;
+  ts: string;
+  mode: PipelineRunMode;
+  dataLabel: PipelineRunDataLabel;
+  signals: Signal[];
+  regime: RegimeMap;
+  volatility: VolatilityState;
+  decision: Decision;
+  critic: CriticReview | null;
+  verdict: Verdict;
+  execution: ExecutionReport | null;
+}
+
 export type GetMarketSnapshotParams = {
 symbol: string;
 interval?: GetMarketSnapshotInterval;

@@ -7,6 +7,8 @@ from app.domain.schemas import (
     DashboardSnapshot,
     HealthStatus,
     MarketSnapshot,
+    PipelineRun,
+    PipelineRunInput,
     RiskSettings,
     RiskSettingsInput,
     SystemStatus,
@@ -16,6 +18,7 @@ from app.domain.schemas import (
     TradingStrategy,
 )
 from app.services.demo_trading import demo_trading_service
+from app.services.pipeline import demo_pipeline
 
 router = APIRouter()
 
@@ -87,3 +90,17 @@ def update_risk_settings(request: RiskSettingsInput) -> RiskSettings:
 @router.get("/system", response_model=SystemStatus)
 def get_system_status() -> SystemStatus:
     return demo_trading_service.get_system_status()
+
+
+@router.post("/pipeline/run", response_model=PipelineRun, tags=["pipeline"])
+def run_pipeline(request: PipelineRunInput) -> PipelineRun:
+    """Run one v2 cycle on simulated 15m data: analytics, rule decision, risk gate.
+
+    Approved decisions go to the in-memory DemoSink only; no order is sent anywhere.
+    """
+    try:
+        return demo_pipeline.run(request.symbol)
+    except KeyError as error:
+        raise HTTPException(
+            status_code=404, detail="Instrument is not available in demo mode"
+        ) from error

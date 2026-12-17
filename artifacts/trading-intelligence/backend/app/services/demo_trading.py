@@ -4,13 +4,17 @@ import random
 from datetime import UTC, datetime, timedelta
 
 from app.agents.registry import AGENTS, COLLABORATION
+from app.core.settings import settings as app_settings
 from app.domain.schemas import (
     AccountSnapshot,
+    AccountState,
     AgentMessage,
     BacktestInput,
     BacktestResult,
     DashboardSnapshot,
+    Decision,
     EquityPoint,
+    ExecutionReport,
     IntegrationStatus,
     MarketCandle,
     MarketIndicator,
@@ -23,6 +27,7 @@ from app.domain.schemas import (
     TradingAgent,
     TradingSignal,
     TradingStrategy,
+    Verdict,
 )
 
 _NOW = datetime.now(UTC)
@@ -249,6 +254,56 @@ class DemoTradingService:
     def get_trades(self) -> list[TradeRecord]:
         return _TRADES
 
+    def get_candles(self, symbol: str, count: int = 300) -> list[MarketCandle]:
+        """Deterministic 15m OHLC series for the v2 pipeline (CandleSource port).
+
+        The series switches between trending, ranging and volatile segments so every
+        analytics module has something to react to. Same symbol and count, same prices.
+        """
+        instrument = _SYMBOLS.get(symbol.upper())
+        if instrument is None:
+            raise KeyError(symbol)
+        _, base_price = instrument
+        seed = f"{symbol.upper()}:15m".encode()
+        rng = random.Random(int(hashlib.sha256(seed).hexdigest()[:8], 16))
+        step = timedelta(minutes=15)
+        end = _NOW.replace(second=0, microsecond=0) - timedelta(minutes=_NOW.minute % 15)
+        drifts = (-0.0005, -0.0002, 0.0, 0.0, 0.0002, 0.0005)
+        vols = (0.0007, 0.0012, 0.0012, 0.0025)
+        current = base_price
+        drift = vol = 0.0
+        candles: list[MarketCandle] = []
+        for index in range(count):
+            if index % 40 == 0:
+                drift = rng.choice(drifts)
+                vol = rng.choice(vols)
+            open_price = current
+            close_price = max(base_price * 0.5, open_price * (1 + drift + rng.gauss(0, vol)))
+            wick = abs(rng.gauss(0, vol)) * open_price
+            high_price = max(open_price, close_price) + wick * rng.random()
+            low_price = min(open_price, close_price) - wick * rng.random()
+            candles.append(
+                MarketCandle(
+                    timestamp=end - step * (count - 1 - index),
+                    open=round(open_price, 5),
+                    high=round(high_price, 5),
+                    low=round(low_price, 5),
+                    close=round(close_price, 5),
+                )
+            )
+            current = close_price
+        return candles
+
+    def get_account_state(self) -> AccountState:
+        """AccountState port: a deterministic demo account (no broker behind it)."""
+        return AccountState(
+            currency="USD",
+            equity=100_060.32,
+            dayPnlPercent=0.14,
+            openRiskPercent=round(len(_POSITIONS) * 0.25, 4),
+            openPositions=len(_POSITIONS),
+        )
+
     def get_market(self, symbol: str, interval: str) -> MarketSnapshot:
         instrument = _SYMBOLS.get(symbol.upper())
         if instrument is None:
@@ -354,9 +409,19 @@ class DemoTradingService:
                     note="A repository interface is scaffolded; demo records are in memory.",
                 ),
                 IntegrationStatus(
-                    name="LangGraph",
-                    status="PLANNED",
-                    note="Optional agent orchestration package is not installed or active.",
+                    name="Analytics pipeline (v2)",
+                    status="READY",
+                    note="Deterministic analytics, rule engine and hard risk gate; no LLM.",
+                ),
+                IntegrationStatus(
+                    name="LLM Critic",
+                    status="READY" if app_settings.agents_enabled else "NOT_CONFIGURED",
+                    note=(
+                        f"Reviews entry candidates only, using {app_settings.critic_model}; "
+                        "can lower confidence or veto."
+                        if app_settings.agents_enabled
+                        else "Off (AGENTS_ENABLED=false). No LLM calls at runtime."
+                    ),
                 ),
                 IntegrationStatus(
                     name="XGBoost",
@@ -375,6 +440,34 @@ class DemoTradingService:
                 ),
             ],
         )
+
+
+class DemoSink:
+    """ExecutionSink port for demo mode: records approved decisions in memory only.
+
+    It never contacts a broker; MetaTrader 5 stays fail-closed in app/connectors/mt5.py.
+    """
+
+    def __init__(self) -> None:
+        self.records: list[ExecutionReport] = []
+
+    def submit(self, decision: Decision, verdict: Verdict) -> ExecutionReport:
+        if not verdict.approved or decision.action == "HOLD":
+            report = ExecutionReport(
+                sink="demo", accepted=False, note="Not approved by RiskGate; nothing recorded."
+            )
+        else:
+            report = ExecutionReport(
+                sink="demo",
+                accepted=True,
+                orderId=f"demo-{decision.cycleId}",
+                note=(
+                    f"Simulated {decision.action} on {decision.symbol} at "
+                    f"{verdict.finalSizePercent:.4f}% risk. No order was sent anywhere."
+                ),
+            )
+        self.records.append(report)
+        return report
 
 
 demo_trading_service = DemoTradingService()
