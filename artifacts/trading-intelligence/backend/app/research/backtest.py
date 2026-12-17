@@ -139,12 +139,14 @@ def run_backtest(
         report = compute(window, symbol, cycle_id, calendar=calendar)
         if any(s.dataQuality != "OK" for s in report.signals):
             degraded += 1
+        peak = max(peak, equity)
         account = AccountState(
             currency="USD",
             equity=equity,
             dayPnlPercent=day_pnl / equity * 100,
             openRiskPercent=0.0,
             openPositions=0,
+            drawdownPercent=(peak - equity) / peak * 100,
         )
         decision = engine.decide(report.signals, report.regime, report.volatility, account)
         critic_verdict = None

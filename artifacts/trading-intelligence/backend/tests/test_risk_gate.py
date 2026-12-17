@@ -27,13 +27,14 @@ def vol(regime="normal"):
     )
 
 
-def acct(day_pnl=0.0, open_risk=0.0, positions=0):
+def acct(day_pnl=0.0, open_risk=0.0, positions=0, drawdown=0.0):
     return AccountState(
         currency="USD",
         equity=100_000.0,
         dayPnlPercent=day_pnl,
         openRiskPercent=open_risk,
         openPositions=positions,
+        drawdownPercent=drawdown,
     )
 
 
@@ -94,6 +95,25 @@ def test_tiny_remainder_is_vetoed(risk_settings):
 def test_hold_is_never_approved(risk_settings):
     v = gate.check(decision("HOLD", 0.0), vol(), acct(), risk_settings)
     assert not v.approved and v.vetoReason
+
+
+def test_drawdown_limit_vetoes(risk_settings):
+    # risk_settings.maxDrawdownPercent is 8.0.
+    at_limit = gate.check(decision(), vol(), acct(drawdown=8.0), risk_settings)
+    assert not at_limit.approved and "Drawdown" in at_limit.vetoReason
+    past_limit = gate.check(decision(), vol(), acct(drawdown=12.5), risk_settings)
+    assert not past_limit.approved and past_limit.finalSizePercent == 0
+
+
+def test_below_drawdown_limit_still_trades(risk_settings):
+    v = gate.check(decision(), vol(), acct(drawdown=7.99), risk_settings)
+    assert v.approved and v.finalSizePercent == 0.5
+
+
+def test_tighter_drawdown_setting_applies(risk_settings):
+    tight = risk_settings.model_copy(update={"maxDrawdownPercent": 5.0})
+    assert not gate.check(decision(), vol(), acct(drawdown=5.0), tight).approved
+    assert gate.check(decision(), vol(), acct(drawdown=5.0), risk_settings).approved
 
 
 def test_max_open_positions(risk_settings):

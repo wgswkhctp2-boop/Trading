@@ -3,6 +3,8 @@
 Position size is created here and nowhere else:
     size% = min(0.5, settings.riskPerTradePercent) * vol_multiplier
 then cut further so that today's worst-case loss stays within min(2.0, settings.daily limit).
+New trades are also vetoed once the account's drawdown from its equity peak reaches
+settings.maxDrawdownPercent (a circuit breaker; it does not close positions already open).
 The gate does not need a DecisionEngine to work: it checks whatever Decision it is given.
 """
 
@@ -66,6 +68,12 @@ class HardRiskGate:
         if account.openPositions >= settings.maxOpenPositions:
             return veto(
                 f"{account.openPositions} positions open; limit is {settings.maxOpenPositions}."
+            )
+
+        if account.drawdownPercent >= settings.maxDrawdownPercent:
+            return veto(
+                f"Drawdown {account.drawdownPercent:.2f}% has reached the "
+                f"{settings.maxDrawdownPercent:.2f}% limit; no new trades until recovery."
             )
 
         daily_limit = min(HARD_DAILY_LOSS_PCT, settings.dailyLossLimitPercent)

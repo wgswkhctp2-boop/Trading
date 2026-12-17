@@ -253,6 +253,8 @@ class AccountState(ApiModel):
     # Worst-case loss of positions already open, as a percent of equity.
     openRiskPercent: float = Field(ge=0)
     openPositions: int = Field(ge=0)
+    # Current drawdown from the account's equity peak, as a non-negative percent.
+    drawdownPercent: float = Field(ge=0, default=0.0)
 
 
 class Verdict(ApiModel):
