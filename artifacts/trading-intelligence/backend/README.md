@@ -78,6 +78,16 @@ python -m app.research.backtest --csv data/EURUSD.csv --cost 0.0001
 Both formats state their own time zone, so `--tz-offset-hours` is ignored for them.
 `data/` is not committed.
 
+### BTC signal studies
+
+```sh
+python -m app.research.signal_study   # the four 15m signals, 2022 onwards
+python -m app.research.slow_trend     # slow daily trend rules against buy and hold
+```
+
+Both download BTC/USDT history from Binance's public archive into `data/binance/`. Neither found
+an edge after costs; see `docs/research/2026-12-btc-signals.md` at the repository root.
+
 ### Real EUR/USD prices from Capital.com (demo account)
 
 1. Open a Capital.com demo account and turn on two-factor authentication.
