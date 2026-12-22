@@ -3,7 +3,8 @@
 This Python service powers the web app's demo workspace. Its market candles,
 signals, account values, strategy results, and trade history are generated
 examples. They are not live market data, investment advice, or real trades.
-The one exception is opt-in: EURUSD pipeline cycles can read real prices (see below).
+Two opt-in exceptions read real prices: EURUSD pipeline cycles and the paper trading script
+(see below).
 
 ## Run locally
 
@@ -90,6 +91,34 @@ EURUSD cycles then carry `dataLabel: LIVE_PRICES`. Other symbols, the account an
 stay simulated. If the source fails, the API answers 503 instead of using simulated prices.
 When the market is closed the bars are STALE and the decision is HOLD.
 
+### Paper trading (simulated account, 10,000 USD)
+
+```sh
+python -m app.paper.run                         # live BTC/USD from Gemini; Ctrl+C prints a summary
+python -m app.paper.run --csv data/BTCUSD.csv   # replay history
+python -m app.paper.run --leverage 3
+```
+
+It runs the same analytics, engine and risk gate as the API, but approved decisions open
+simulated long or short positions. No key is needed and no order is sent anywhere. The API and
+the web app do not use it.
+
+- Buys fill at the ask, sells at the bid, plus 0.05% slippage and a 0.40% fee on each side
+  (`--slippage`, `--fee`). Stop, target and the 2-hour time exit match the backtest.
+- The 0.5% risk per trade includes fees and slippage. A price gap past the stop can lose more.
+- Leverage (1-5, isolated margin) only lowers the margin. An order whose liquidation price
+  comes before its stop is refused.
+- A price older than 10 seconds blocks entries, exits and every automatic fill. Gemini's
+  timestamp is its response time, so this catches delayed data, not a market that stands still.
+  The computer's clock must be right to within a few seconds.
+- If a bar touches both the stop and the target, the stop counts.
+- Exits are checked every 5 seconds while the script runs (`--poll-seconds`).
+- Not modelled: funding and borrowing costs, order book depth, partial fills. The account is in
+  memory and ends with the script.
+- `PaperBroker.submit_order` also supports limit orders; the strategy itself uses market orders.
+- For fx files use `--calendar fx` and set `--spread` and `--fee` to your broker's values.
+  Live EUR/USD needs a `QuoteProvider` for Capital.com, which does not exist yet.
+
 The critic, the `--compare-critic` run and the debate script call the Claude API: install
 `.[critic]` and sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`).
 
@@ -106,9 +135,10 @@ python -m pytest
 - `app/analytics/` — deterministic features, trend, volatility, structure, patterns, context
 - `app/decision/` — rule engine, hard risk gate, optional LLM critic
 - `app/research/` — offline backtest and debate scripts
-- `app/data/` — CSV loader for historical candles (offline research only)
+- `app/paper/` — simulated broker, replay and the paper trading script
+- `app/data/` — CSV loader for historical candles (offline research and paper replay)
 - `app/agents/` — roster shown in the UI (descriptive metadata only) and collaboration examples
-- `app/connectors/` — read-only Capital.com demo prices; MetaTrader 5 is deliberately unavailable
+- `app/connectors/` — read-only Capital.com demo and Gemini public prices; MetaTrader 5 is deliberately unavailable
 - `app/core/` — environment-backed settings and safe defaults
 - `app/domain/` — response models and replaceable provider/repository interfaces
 - `app/services/` — demo data, demo port implementations and the pipeline wiring
@@ -123,6 +153,6 @@ python -m pytest
 - MetaTrader 5 is not imported or connected. Its connector fails closed until a
   separately reviewed integration is implemented.
 - The API contains no order-placement endpoint. Approved pipeline decisions are recorded
-  by the in-memory `DemoSink` only.
+  by the in-memory `DemoSink` only. `app/paper` fills them on a simulated account, outside the API.
 - `AGENTS_ENABLED=false` (default): no LLM call happens at runtime.
 - `DEBATE_OFFLINE=true` is required; the debate script is not reachable over HTTP.

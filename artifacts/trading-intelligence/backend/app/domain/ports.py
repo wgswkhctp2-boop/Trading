@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
+from app.domain.quotes import Quote
 from app.domain.schemas import (
     AccountState,
     AnalyticsReport,
@@ -45,6 +46,12 @@ class CandleSource(Protocol):
     def get_candles(self, symbol: str, count: int) -> list[MarketCandle]: ...
 
 
+class QuoteProvider(Protocol):
+    """Current bid, ask and last price with their time. Used by the paper broker."""
+
+    def get_quote(self, symbol: str) -> Quote: ...
+
+
 class AccountSource(Protocol):
     def get_account_state(self) -> AccountState: ...
 
@@ -86,7 +93,10 @@ class RiskGate(Protocol):
 class ExecutionSink(Protocol):
     """Receives approved decisions.
 
-    In this build only DemoSink exists; it never reaches a broker.
+    DemoSink records them; PaperSink opens simulated positions. Neither reaches a real broker.
+    ``regime`` carries the ATR that stop distances are based on.
     """
 
-    def submit(self, decision: Decision, verdict: Verdict) -> ExecutionReport: ...
+    def submit(
+        self, decision: Decision, verdict: Verdict, regime: RegimeMap
+    ) -> ExecutionReport: ...

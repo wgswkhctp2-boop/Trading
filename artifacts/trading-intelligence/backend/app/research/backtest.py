@@ -28,6 +28,7 @@ from app.analytics.features import MIN_BARS
 from app.core.settings import settings
 from app.data.csv_candles import CsvFormatError, load_csv
 from app.decision.engine import ENTRY_THRESHOLD, RuleDecisionEngine
+from app.decision.exits import MAX_HOLD_BARS, STOP_ATR, TARGET_R
 from app.decision.llm_critic import ClaudeCritic, apply_review
 from app.decision.risk_gate import HardRiskGate
 from app.domain.ports import Critic
@@ -35,9 +36,6 @@ from app.domain.schemas import AccountState, MarketCandle, RiskSettings
 from app.services.demo_trading import demo_trading_service
 
 WINDOW = 200
-STOP_ATR = 1.5
-TARGET_R = 2.0
-MAX_HOLD_BARS = 8  # 2 hours of 15m bars
 BARS_PER_DAY = 96
 # Trading days per year, for annualising the Sharpe ratio.
 TRADING_DAYS: dict[str, int] = {"24x7": 365, "fx": 260}

@@ -20,6 +20,7 @@ from app.domain.schemas import (
     MarketIndicator,
     MarketSnapshot,
     OpenPosition,
+    RegimeMap,
     RiskSettings,
     RiskSettingsInput,
     SystemStatus,
@@ -464,7 +465,9 @@ class DemoSink:
     def __init__(self) -> None:
         self.records: list[ExecutionReport] = []
 
-    def submit(self, decision: Decision, verdict: Verdict) -> ExecutionReport:
+    def submit(
+        self, decision: Decision, verdict: Verdict, regime: RegimeMap
+    ) -> ExecutionReport:
         if not verdict.approved or decision.action == "HOLD":
             report = ExecutionReport(
                 sink="demo", accepted=False, note="Not approved by RiskGate; nothing recorded."

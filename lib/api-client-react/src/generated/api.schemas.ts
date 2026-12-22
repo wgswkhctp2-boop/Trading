@@ -535,6 +535,7 @@ export type ExecutionReportSink = typeof ExecutionReportSink[keyof typeof Execut
 
 export const ExecutionReportSink = {
   demo: 'demo',
+  paper: 'paper',
 } as const;
 
 export type ExecutionReportDataLabel = typeof ExecutionReportDataLabel[keyof typeof ExecutionReportDataLabel];

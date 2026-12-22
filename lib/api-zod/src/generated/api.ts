@@ -379,7 +379,7 @@ export const RunTradingPipelineResponse = zod.object({
   "vetoReason": zod.string().nullable()
 }),
   "execution": zod.union([zod.object({
-  "sink": zod.enum(['demo']),
+  "sink": zod.enum(['demo', 'paper']),
   "accepted": zod.boolean(),
   "orderId": zod.string().nullable(),
   "note": zod.string(),

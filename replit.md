@@ -9,6 +9,7 @@ Demo-only multi-agent market research workspace with a React interface and modul
 - `pnpm --filter @workspace/trading-intelligence run typecheck` — check the web app
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and schemas after OpenAPI changes
 - For standalone Python development, see `artifacts/trading-intelligence/backend/README.md`
+- `python -m app.paper.run` (in the backend folder) — paper trading on live BTC/USD prices; simulated account only
 - Demo settings are in `artifacts/trading-intelligence/backend/.env.example`; execution must remain disabled
 
 ## Stack

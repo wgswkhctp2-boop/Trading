@@ -270,7 +270,7 @@ class Verdict(ApiModel):
 
 
 class ExecutionReport(ApiModel):
-    sink: Literal["demo"]
+    sink: Literal["demo", "paper"]
     accepted: bool
     orderId: str | None = None
     note: str

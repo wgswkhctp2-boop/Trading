@@ -197,3 +197,4 @@ Pytania z sekcji 9 rozstrzygnięto wartościami domyślnymi z tego dokumentu; ws
 - **Limity RiskGate:** `riskPerTradePercent` i `dailyLossLimitPercent` z ustawień są obcinane do twardych 0.5% / 2%; ustawienia mogą limity tylko zaostrzyć.
 - **Critic:** `claude-haiku-5-5` (zmienna `CRITIC_MODEL`); błąd lub brak odpowiedzi Critica = weto (fail-closed).
 - **Prawdziwe ceny EUR/USD (opcja):** `MARKET_DATA_SOURCE=capital` podłącza `CandleSource` z konta demo Capital.com, tylko do odczytu, z oznaczeniem `LIVE_PRICES`. Awaria źródła = błąd 503, nigdy ceny symulowane. Konto i wykonanie zostają symulowane.
+- **Paper trading (opcja):** `python -m app.paper.run` podłącza ten sam pipeline do `PaperBroker` (symulowane konto 10 000 USD, ceny BTC/USD z publicznego API Gemini albo z CSV). `ExecutionSink.submit` dostaje dodatkowo `RegimeMap`, bo stop zależy od ATR. API nadal używa `DemoSink`. Reguły wyjścia są wspólne z backtestem (`decision/exits.py`).

@@ -1,7 +1,7 @@
 """One pipeline cycle (architecture v2, section 4.3).
 
 analytics -> decision engine -> [critic, only on an entry candidate, only if enabled]
--> risk gate -> execution sink (DemoSink only).
+-> risk gate -> execution sink (DemoSink here; app/paper wires its own simulated account).
 """
 
 import logging
@@ -75,7 +75,9 @@ class TradingPipeline:
             decision = apply_review(decision, review, self.entry_threshold)
 
         verdict = self.risk_gate.check(decision, report.volatility, account, self.risk_settings())
-        execution = self.sink.submit(decision, verdict) if verdict.approved else None
+        execution = (
+            self.sink.submit(decision, verdict, report.regime) if verdict.approved else None
+        )
 
         logger.info(
             "cycle=%s action=%s confidence=%.4f critic=%s approved=%s size=%.4f%%",
