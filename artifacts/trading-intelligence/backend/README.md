@@ -78,6 +78,19 @@ python -m app.research.backtest --csv data/EURUSD.csv --cost 0.0001
 Both formats state their own time zone, so `--tz-offset-hours` is ignored for them.
 `data/` is not committed.
 
+### Trade audit
+
+The app's Trade audit screen (`POST /api/trading/trade-audit`) takes a CSV of closed trades from
+any bot and reports the result after costs and whether it can be told apart from luck.
+
+- Columns: `opened_at, closed_at, side, quantity, entry_price, exit_price`, optional `symbol` and
+  `fee` (total per trade). Common alternatives such as `qty` or `direction` also work.
+- One unreadable row stops the audit: a skipped losing trade would change the answer.
+- Trades of one day count as one observation. A verdict needs 30 trades on 10 days.
+- The file is processed in memory and not stored. The report cannot show that trades are real.
+- `python -m app.paper.run --trades-out trades.csv` writes the paper account in this format.
+  The example on the screen is that bot on Gemini BTC/USD prices, December 2026, with a 0.02% fee.
+
 ### BTC signal studies
 
 ```sh
@@ -141,7 +154,7 @@ python -m pytest
 
 ## Project map
 
-- `app/api/` — HTTP routes for dashboard, markets, agents, strategies, risk, history and the v2 pipeline
+- `app/api/` — HTTP routes for dashboard, markets, agents, strategies, risk, history, trade audit and the v2 pipeline
 - `app/analytics/` — deterministic features, trend, volatility, structure, patterns, context
 - `app/decision/` — rule engine, hard risk gate, optional LLM critic
 - `app/research/` — offline backtest and debate scripts

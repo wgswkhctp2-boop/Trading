@@ -388,3 +388,54 @@ export const RunTradingPipelineResponse = zod.object({
 })
 
 
+/**
+ * Result after costs and whether it can be told apart from chance. The file is processed in memory and not stored.
+ * @summary Audit an uploaded trade history
+ */
+export const auditTradeHistoryBodyCsvMax = 2000000;
+
+export const auditTradeHistoryBodyStartingBalanceExclusiveMin = 0;
+export const auditTradeHistoryBodyStartingBalanceMax = 1000000000;
+
+export const auditTradeHistoryBodyFeePercentPerSideMin = 0;
+export const auditTradeHistoryBodyFeePercentPerSideMax = 5;
+
+
+
+export const AuditTradeHistoryBody = zod.object({
+  "csv": zod.string().min(1).max(auditTradeHistoryBodyCsvMax),
+  "startingBalance": zod.number().gt(auditTradeHistoryBodyStartingBalanceExclusiveMin).max(auditTradeHistoryBodyStartingBalanceMax),
+  "feePercentPerSide": zod.number().min(auditTradeHistoryBodyFeePercentPerSideMin).max(auditTradeHistoryBodyFeePercentPerSideMax)
+})
+
+export const AuditTradeHistoryResponse = zod.object({
+  "verdict": zod.enum(['PROFIT_BEYOND_CHANCE', 'NOT_DISTINGUISHABLE', 'LOSS_BEYOND_CHANCE', 'TOO_FEW_TRADES']),
+  "tradesCount": zod.number().int(),
+  "tradingDays": zod.number().int(),
+  "firstTradeAt": zod.coerce.date(),
+  "lastTradeAt": zod.coerce.date(),
+  "grossPnl": zod.number(),
+  "costs": zod.number(),
+  "netPnl": zod.number(),
+  "startingBalance": zod.number(),
+  "finalBalance": zod.number(),
+  "netReturnPercent": zod.number(),
+  "winRate": zod.number(),
+  "profitFactor": zod.number().nullable(),
+  "maxDrawdownPercent": zod.number(),
+  "averageGrossBps": zod.number(),
+  "averageNetBps": zod.number(),
+  "averageNetLowBps": zod.number(),
+  "averageNetHighBps": zod.number(),
+  "chancePercent": zod.number(),
+  "netPnlWithoutBestTrade": zod.number(),
+  "marketChangePercent": zod.number().nullable(),
+  "warnings": zod.array(zod.string()),
+  "equityCurve": zod.array(zod.object({
+  "timestamp": zod.coerce.date(),
+  "beforeCosts": zod.number(),
+  "afterCosts": zod.number()
+}))
+})
+
+

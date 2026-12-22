@@ -9,6 +9,7 @@
 export * from './accountSnapshot';
 export * from './agentMessage';
 export * from './agentMessageSentiment';
+export * from './auditEquityPoint';
 export * from './backtestInput';
 export * from './backtestInputInterval';
 export * from './backtestResult';
@@ -56,6 +57,9 @@ export * from './signalDirection';
 export * from './systemStatus';
 export * from './systemStatusDataLabel';
 export * from './systemStatusMode';
+export * from './tradeAuditInput';
+export * from './tradeAuditReport';
+export * from './tradeAuditReportVerdict';
 export * from './tradeRecord';
 export * from './tradeRecordResult';
 export * from './tradeRecordSide';

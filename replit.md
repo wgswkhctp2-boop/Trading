@@ -35,7 +35,7 @@ Demo-only multi-agent market research workspace with a React interface and modul
 
 ## Product
 
-Dashboard, agent roster, market research, strategy backtests, agent collaboration, risk controls, simulated trade history, and integration readiness.
+Dashboard, agent roster, market research, strategy backtests, agent collaboration, risk controls, simulated trade history, trade audit of uploaded CSV files, and integration readiness.
 
 ## User preferences
 

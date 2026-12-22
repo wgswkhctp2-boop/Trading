@@ -221,6 +221,29 @@ paths:
           description: Instrument is not available in demo mode
         "503":
           description: The configured real price source failed; no simulated fallback is used
+  /trading/trade-audit:
+    post:
+      operationId: auditTradeHistory
+      tags: [trading]
+      summary: Audit an uploaded trade history
+      description: >-
+        Result after costs and whether it can be told apart from chance. The file is processed
+        in memory and not stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TradeAuditInput"
+      responses:
+        "200":
+          description: Audit report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeAuditReport"
+        "422":
+          description: The file could not be read; `detail` says why
 components:
   schemas:
     HealthStatus:
@@ -516,6 +539,47 @@ components:
         orderId: { type: [string, "null"] }
         note: { type: string }
         dataLabel: { type: string, enum: [SIMULATED] }
+    TradeAuditInput:
+      type: object
+      required: [csv, startingBalance, feePercentPerSide]
+      properties:
+        csv: { type: string, minLength: 1, maxLength: 2000000 }
+        startingBalance: { type: number, exclusiveMinimum: 0, maximum: 1000000000 }
+        feePercentPerSide: { type: number, minimum: 0, maximum: 5 }
+    AuditEquityPoint:
+      type: object
+      required: [timestamp, beforeCosts, afterCosts]
+      properties:
+        timestamp: { type: string, format: date-time }
+        beforeCosts: { type: number }
+        afterCosts: { type: number }
+    TradeAuditReport:
+      type: object
+      required: [verdict, tradesCount, tradingDays, firstTradeAt, lastTradeAt, grossPnl, costs, netPnl, startingBalance, finalBalance, netReturnPercent, winRate, profitFactor, maxDrawdownPercent, averageGrossBps, averageNetBps, averageNetLowBps, averageNetHighBps, chancePercent, netPnlWithoutBestTrade, marketChangePercent, warnings, equityCurve]
+      properties:
+        verdict: { type: string, enum: [PROFIT_BEYOND_CHANCE, NOT_DISTINGUISHABLE, LOSS_BEYOND_CHANCE, TOO_FEW_TRADES] }
+        tradesCount: { type: integer }
+        tradingDays: { type: integer }
+        firstTradeAt: { type: string, format: date-time }
+        lastTradeAt: { type: string, format: date-time }
+        grossPnl: { type: number }
+        costs: { type: number }
+        netPnl: { type: number }
+        startingBalance: { type: number }
+        finalBalance: { type: number }
+        netReturnPercent: { type: number }
+        winRate: { type: number }
+        profitFactor: { type: [number, "null"] }
+        maxDrawdownPercent: { type: number }
+        averageGrossBps: { type: number }
+        averageNetBps: { type: number }
+        averageNetLowBps: { type: number }
+        averageNetHighBps: { type: number }
+        chancePercent: { type: number }
+        netPnlWithoutBestTrade: { type: number }
+        marketChangePercent: { type: [number, "null"] }
+        warnings: { type: array, items: { type: string } }
+        equityCurve: { type: array, items: { $ref: "#/components/schemas/AuditEquityPoint" } }
     PipelineRunInput:
       type: object
       required: [symbol]

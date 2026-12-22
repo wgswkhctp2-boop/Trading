@@ -13,6 +13,8 @@ from app.domain.schemas import (
     RiskSettings,
     RiskSettingsInput,
     SystemStatus,
+    TradeAuditInput,
+    TradeAuditReport,
     TradeRecord,
     TradingAgent,
     TradingSignal,
@@ -20,6 +22,7 @@ from app.domain.schemas import (
 )
 from app.services.demo_trading import demo_trading_service
 from app.services.pipeline import pipeline_for
+from app.services.trade_audit import TradeFileError, audit
 
 router = APIRouter()
 
@@ -109,3 +112,12 @@ def run_pipeline(request: PipelineRunInput) -> PipelineRun:
         ) from error
     except MarketDataUnavailable as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@router.post("/trade-audit", response_model=TradeAuditReport)
+def audit_trades(request: TradeAuditInput) -> TradeAuditReport:
+    """Audit an uploaded trade history. The file is processed in memory and not stored."""
+    try:
+        return audit(request)
+    except TradeFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

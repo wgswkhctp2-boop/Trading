@@ -306,3 +306,50 @@ class AnalyticsReport(ApiModel):
     signals: list[Signal]
     regime: RegimeMap
     volatility: VolatilityState
+
+
+class TradeAuditInput(ApiModel):
+    # The text of the uploaded file. It is read in memory and never stored.
+    csv: str = Field(min_length=1, max_length=2_000_000)
+    startingBalance: float = Field(gt=0, le=1_000_000_000)
+    # Used only for trades without a recorded fee.
+    feePercentPerSide: float = Field(ge=0, le=5)
+
+
+class AuditEquityPoint(ApiModel):
+    timestamp: datetime
+    beforeCosts: float
+    afterCosts: float
+
+
+class TradeAuditReport(ApiModel):
+    verdict: Literal[
+        "PROFIT_BEYOND_CHANCE", "NOT_DISTINGUISHABLE", "LOSS_BEYOND_CHANCE", "TOO_FEW_TRADES"
+    ]
+    tradesCount: int
+    tradingDays: int
+    firstTradeAt: datetime
+    lastTradeAt: datetime
+    grossPnl: float
+    costs: float
+    netPnl: float
+    startingBalance: float
+    finalBalance: float
+    netReturnPercent: float
+    winRate: float
+    # None when no trade lost.
+    profitFactor: float | None
+    # From closed trades only.
+    maxDrawdownPercent: float
+    # Per trade, in basis points of position value (1 bps = 0.01%).
+    averageGrossBps: float
+    averageNetBps: float
+    averageNetLowBps: float
+    averageNetHighBps: float
+    # How often chance alone gives an average at least this far from zero.
+    chancePercent: float
+    netPnlWithoutBestTrade: float
+    # First entry price to last exit price; None for several or unnamed instruments.
+    marketChangePercent: float | None
+    warnings: list[str]
+    equityCurve: list[AuditEquityPoint]

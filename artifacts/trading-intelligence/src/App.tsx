@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { AuditChart } from '@/components/audit-chart';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -16,12 +17,13 @@ import {
   useUpdateRiskSettings,
   useGetTradingSystemStatus, getGetTradingSystemStatusQueryKey,
   useRunTradingPipeline,
+  useAuditTradeHistory,
 } from '@workspace/api-client-react';
-import type { BacktestResult, PipelineRun, RiskSettingsInput } from '@workspace/api-client-react';
+import type { BacktestResult, PipelineRun, RiskSettingsInput, TradeAuditReport } from '@workspace/api-client-react';
 import {
   Activity, ArrowRight, BarChart3, Bell, Bot, BrainCircuit, CircleHelp, Clock3, Database, Layers3,
   LineChart, Menu, MessageSquareText, MoreHorizontal, RefreshCw, Settings2, Shield,
-  SlidersHorizontal, Sparkles,
+  SlidersHorizontal, Sparkles, ClipboardCheck, TriangleAlert, Upload,
 } from 'lucide-react';
 import { Link, Route, Router as WouterRouter, Switch, useLocation } from 'wouter';
 import type { ReactNode } from 'react';
@@ -35,6 +37,7 @@ const routes = [
   { path: '/collaboration', label: 'Debate room', icon: MessageSquareText },
   { path: '/risk', label: 'Risk controls', icon: Shield },
   { path: '/trades', label: 'Trade journal', icon: BarChart3 },
+  { path: '/audit', label: 'Trade audit', icon: ClipboardCheck },
   { path: '/settings', label: 'Configuration', icon: Settings2 },
 ];
 
@@ -69,14 +72,14 @@ function Frame({ children }: { children: ReactNode }) {
           <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Research only. No live orders or execution connections.</p>
           <Link href="/settings" className="mt-3 flex items-center justify-between border-t border-white/[.06] pt-2.5 text-[10px] text-slate-400 hover:text-slate-200" data-testid="link-demo-configuration">Demo configuration <ArrowRight size={12} /></Link>
         </div>
-        <div className="mt-4 flex items-center gap-2 px-1 text-[10px] text-slate-600"><CircleHelp size={13} /> All values are simulated</div>
+        <div className="mt-4 flex items-center gap-2 px-1 text-[10px] text-slate-600"><CircleHelp size={13} /> Simulated values, except your audits</div>
       </div>
     </aside>
     <div className="min-h-[100dvh] md:pl-[236px]">
       <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-[#101319]/95 px-4 backdrop-blur md:px-8">
         <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="md:hidden text-slate-400" aria-label="Open navigation" data-testid="button-open-nav"><Menu size={19} /></button><span className="text-[11px] text-slate-500">Research desk</span><span className="text-slate-700">/</span><span className="text-[11px] text-slate-200">{active?.label ?? 'Overview'}</span></div>
         <div className="flex items-center gap-3">
-          <div className="hidden items-center gap-2 rounded border border-[#304138] bg-[#17211d] px-2.5 py-1.5 sm:flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /><span className="mono text-[9px] tracking-[.1em] text-emerald-200">DEMO · SIMULATED</span></div>
+          <div className="hidden items-center gap-2 rounded border border-[#304138] bg-[#17211d] px-2.5 py-1.5 sm:flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /><span className="mono text-[9px] tracking-[.1em] text-emerald-200">{location === '/audit' ? 'RESEARCH · YOUR FILE' : 'DEMO · SIMULATED'}</span></div>
           <Link href="/collaboration" className="grid h-8 w-8 place-items-center rounded border border-border text-slate-500 hover:text-slate-200" aria-label="Open research activity" data-testid="link-research-activity"><Bell size={15} /></Link>
           <div className="grid h-7 w-7 place-items-center rounded-full border border-[#39423f] bg-[#222a29] text-[9px] font-semibold text-emerald-200">QR</div>
         </div>
@@ -266,9 +269,118 @@ function Trades() {
     <Panel title="Closed position history" meta={<span className="mono text-[9px] text-slate-600">{records.length} RECORDS</span>}><State loading={q.isLoading} error={q.isError} empty={!records.length}><DataTable testId="table-trade-history" headers={['Instrument','Side','Quantity','Entry','Exit','Realized P&L','Opened','Closed','Outcome']}>{records.map(t=><tr key={t.id} className="border-b border-border/70 last:border-0" data-testid={`row-trade-${t.id}`}><td className="mono px-3 py-3 text-[10px] text-slate-200">{t.symbol}</td><td className="px-3 py-3"><Tag tone={t.side==='LONG'?'green':'red'}>{t.side}</Tag></td><td className="mono px-3 py-3 text-[10px] text-slate-400">{t.quantity}</td><td className="mono px-3 py-3 text-[10px] text-slate-400">{money(t.entryPrice)}</td><td className="mono px-3 py-3 text-[10px] text-slate-400">{money(t.exitPrice)}</td><td className={`mono px-3 py-3 text-[10px] ${t.pnl<0?'text-rose-300':'text-emerald-300'}`}>{money(t.pnl)}</td><td className="px-3 py-3 text-[9px] text-slate-500">{dateTime(t.openedAt)}</td><td className="px-3 py-3 text-[9px] text-slate-500">{dateTime(t.closedAt)}</td><td className="px-3 py-3"><Tag tone={t.result==='WIN'?'green':t.result==='LOSS'?'red':'muted'}>{t.result}</Tag></td></tr>)}</DataTable></State></Panel>
   </State>;
 }
+const verdicts: Record<TradeAuditReport['verdict'], { tone: 'green' | 'amber' | 'red' | 'muted'; tag: string; title: string; detail: string }> = {
+  PROFIT_BEYOND_CHANCE: { tone: 'green', tag: 'Beyond chance', title: 'The average trade made money, and luck alone is an unlikely reason', detail: 'This describes past trades. It is not proof that the method will keep working.' },
+  NOT_DISTINGUISHABLE: { tone: 'amber', tag: 'No evidence', title: 'This result cannot be told apart from luck', detail: 'There may still be a small edge or a small loss, but these trades do not show either.' },
+  LOSS_BEYOND_CHANCE: { tone: 'red', tag: 'Losing', title: 'The average trade lost money, and bad luck alone is an unlikely reason', detail: 'Compare the averages before and after costs to see how much of the loss is fees.' },
+  TOO_FEW_TRADES: { tone: 'muted', tag: 'Too little data', title: 'There are too few trades to judge', detail: 'A verdict needs at least 30 trades on at least 10 different days.' },
+};
+const bps = (n: number) => `${n > 0 ? '+' : ''}${(n / 100).toFixed(3)}%`;
+const signedMoney = (n: number) => `${n > 0 ? '+' : ''}${money(n)}`;
+const MAX_AUDIT_BYTES = 2_000_000;
+function auditError(error: unknown) {
+  const detail = (error as { data?: { detail?: unknown } | null } | null)?.data?.detail;
+  return typeof detail === 'string' ? detail : 'The audit could not be completed. Check the settings and the API connection, then try again.';
+}
+function TradeAudit() {
+  const audit = useAuditTradeHistory();
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [fileError, setFileError] = useState('');
+  const [balance, setBalance] = useState('10000');
+  const [fee, setFee] = useState('0.4');
+  const balanceValue = Number(balance), feeValue = Number(fee);
+  const balanceOk = balance.trim() !== '' && balanceValue > 0 && balanceValue <= 1e9;
+  const feeOk = fee.trim() !== '' && feeValue >= 0 && feeValue <= 5;
+  // Any change drops the old report, so the numbers always match the inputs on screen.
+  const change = (apply: () => void) => { apply(); audit.reset(); };
+  const choose = async (picked?: File) => {
+    if (!picked) return;
+    if (picked.size > MAX_AUDIT_BYTES) return change(() => { setFile(null); setFileError('The file is larger than 2 MB.'); });
+    try {
+      const text = await picked.text();
+      change(() => { setFile({ name: picked.name, text }); setFileError(text.trim() ? '' : 'The file is empty.'); });
+    } catch {
+      change(() => { setFile(null); setFileError('The file could not be read.'); });
+    }
+  };
+  const example = async () => {
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}trade-audit-example.csv`);
+      if (!response.ok) throw new Error();
+      const text = await response.text();
+      change(() => { setFile({ name: 'trade-audit-example.csv', text }); setFileError(''); });
+    } catch {
+      change(() => setFileError('The example could not be loaded.'));
+    }
+  };
+  const ready = !!file?.text.trim() && balanceOk && feeOk && !audit.isPending;
+  const run = () => { if (ready && file) audit.mutate({ data: { csv: file.text, startingBalance: balanceValue, feePercentPerSide: feeValue } }); };
+  const input = 'h-9 w-full rounded border border-border bg-[#101319] px-3 text-[11px] text-slate-200';
+  const caption = 'mb-1.5 block mono text-[9px] uppercase tracking-wider text-slate-500';
+  return <><PageHead eyebrow="Evidence check / 08" title="Trade audit" detail="Upload a trade history and see what is left after costs, and whether it could be luck." right={<Tag tone="blue">FILE IS NOT STORED</Tag>} />
+    <div className="grid items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <Panel title="Trade history"><div className="text-[11px]">
+        <label className="flex cursor-pointer flex-col items-center gap-2 rounded border border-dashed border-slate-600 px-4 py-6 text-center focus-within:border-emerald-400 hover:border-slate-400" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void choose(e.dataTransfer.files[0]); }}>
+          <Upload size={17} className="text-slate-500" /><span className="max-w-full break-all text-[11px] text-slate-200" data-testid="text-audit-file">{file?.name ?? 'Choose or drop a CSV file'}</span><span className="text-[10px] text-slate-500">Up to 10,000 trades, 2 MB</span>
+          <input type="file" accept=".csv,.txt,.tsv,text/csv" className="sr-only" data-testid="input-audit-file" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        <button type="button" onClick={() => void example()} className="mt-2 text-[10px] text-emerald-300 hover:text-emerald-200" data-testid="button-audit-example">Use an example: this project&apos;s paper bot, 0.02% fee</button>
+        {fileError && <p role="alert" className="mt-2 text-[10px] text-rose-300">{fileError}</p>}
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <div><label htmlFor="audit-balance" className={caption}>Starting balance</label><input id="audit-balance" type="number" min="0" step="any" value={balance} onChange={(e) => change(() => setBalance(e.target.value))} aria-invalid={!balanceOk} className={input} data-testid="input-audit-balance" /></div>
+          <div><label htmlFor="audit-fee" className={caption}>Fee per side, %</label><input id="audit-fee" type="number" min="0" max="5" step="any" value={fee} onChange={(e) => change(() => setFee(e.target.value))} aria-invalid={!feeOk} className={input} data-testid="input-audit-fee" /></div>
+        </div>
+        {!balanceOk && <p className="mt-2 text-[10px] text-rose-300">Starting balance must be above zero.</p>}
+        {!feeOk && <p className="mt-2 text-[10px] text-rose-300">Fee must be between 0 and 5%.</p>}
+        <p className="mt-2 text-[10px] leading-relaxed text-slate-500">The fee applies only to trades without a fee in the file.</p>
+        <button onClick={run} disabled={!ready} className="mt-4 w-full rounded bg-emerald-300 px-4 py-2.5 text-[11px] font-semibold text-[#102019] disabled:opacity-40" data-testid="button-run-audit">{audit.isPending ? 'Checking…' : 'Check trades'}</button>
+        <details className="mt-4 text-[10px] leading-relaxed text-slate-400"><summary className="cursor-pointer hover:text-slate-200">Which columns are needed?</summary>
+          <p className="mt-2"><span className="mono break-words text-slate-300">opened_at, closed_at, side, quantity, entry_price, exit_price</span></p>
+          <p className="mt-2">Optional: <span className="mono text-slate-300">symbol, fee</span>. Side is long, short, buy or sell. Fee is the total for the trade. Times without a zone are read as UTC. All amounts must be in one currency, shown here as USD.</p>
+        </details>
+      </div></Panel>
+      <div className="min-w-0" aria-live="polite">
+        {audit.isError ? <div role="alert" className="rounded border border-rose-900/50 bg-rose-950/20 p-5 text-[11px] leading-relaxed text-rose-200" data-testid="audit-error">{auditError(audit.error)}</div>
+          : audit.data ? <AuditReport report={audit.data} />
+          : <div className="rounded border border-dashed border-border px-4 py-16 text-center"><ClipboardCheck size={18} className="mx-auto text-slate-600" /><div className="mt-2 text-[11px] text-slate-400">{audit.isPending ? 'Checking the trades…' : 'The report will appear here'}</div></div>}
+      </div>
+    </div>
+  </>;
+}
+function AuditReport({ report: r }: { report: TradeAuditReport }) {
+  const verdict = verdicts[r.verdict];
+  const judged = r.verdict !== 'TOO_FEW_TRADES';
+  const chance = r.chancePercent < 0.1 ? 'less than 0.1%' : `${r.chancePercent.toFixed(1)}%`;
+  const rows: [string, string][] = [
+    ['Average trade before costs', bps(r.averageGrossBps)],
+    ['Average trade after costs', bps(r.averageNetBps)],
+    ...(judged ? [['Plausible range for that average (95%)', `${bps(r.averageNetLowBps)} to ${bps(r.averageNetHighBps)}`] as [string, string]] : []),
+    ['Profit factor (won / lost)', r.profitFactor == null ? 'no losing trades' : r.profitFactor.toFixed(2)],
+    ['Net result without the best trade', signedMoney(r.netPnlWithoutBestTrade)],
+    ...(r.marketChangePercent == null ? [] : [['Market move, first entry to last exit', pct(r.marketChangePercent)] as [string, string]]),
+  ];
+  return <div className="space-y-4" data-testid="audit-report">
+    <section className="panel p-5">
+      <Tag tone={verdict.tone}>{verdict.tag}</Tag>
+      <h2 className="display mt-3 text-[20px] font-bold leading-snug text-slate-100" data-testid="text-audit-verdict">{verdict.title}</h2>
+      {judged && <p className="mt-2 text-[12px] leading-relaxed text-slate-300">If wins and losses were pure chance, an average this far from zero would appear in {chance} of cases.</p>}
+      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">{verdict.detail}</p>
+    </section>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Metric label="Net result" value={signedMoney(r.netPnl)} note={`${pct(r.netReturnPercent)} of the starting balance`} />
+      <Metric label="Costs" value={money(r.costs)} note={`Before costs: ${signedMoney(r.grossPnl)}`} />
+      <Metric label="Winning trades" value={`${r.winRate.toFixed(1)}%`} note={`${r.tradesCount} trades on ${r.tradingDays} days`} />
+      <Metric label="Largest drop" value={`${r.maxDrawdownPercent.toFixed(1)}%`} note="From a peak, closed trades only" />
+    </div>
+    {r.warnings.length > 0 && <Panel title="Read this with care"><ul className="space-y-2.5">{r.warnings.map((w) => <li key={w} className="flex gap-2.5 text-[11px] leading-relaxed text-slate-300"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-amber-300" /><span>{w}</span></li>)}</ul></Panel>}
+    <Panel title="Balance over time"><AuditChart points={r.equityCurve} start={r.startingBalance} /></Panel>
+    <Panel title="Details"><dl>{rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-4 border-b border-border/70 py-2.5 text-[11px] last:border-0"><dt className="text-slate-400">{label}</dt><dd className="mono text-right text-slate-200">{value}</dd></div>)}</dl><p className="mt-2 text-[10px] text-slate-500">Averages are in percent of the position&apos;s value.</p></Panel>
+    <Panel title="What this report cannot tell you"><ul className="list-disc space-y-1.5 pl-4 text-[11px] leading-relaxed text-slate-400"><li>Whether the trades are real. A file can be edited or invented.</li><li>Whether losing trades, open positions or other accounts were left out.</li><li>How many versions were tried before this one. The best of many attempts looks good by chance.</li><li>What will happen next. This is not investment advice.</li></ul></Panel>
+  </div>;
+}
 function Settings() {
   const q=useGetTradingSystemStatus({ query: { queryKey: getGetTradingSystemStatusQueryKey() } });
-  return <State loading={q.isLoading} error={q.isError}><PageHead eyebrow="Workspace / 08" title="Configuration" detail="Demo environment status and integration readiness." right={<Tag tone="green">RESEARCH MODE</Tag>} />
+  return <State loading={q.isLoading} error={q.isError}><PageHead eyebrow="Workspace / 09" title="Configuration" detail="Demo environment status and integration readiness." right={<Tag tone="green">RESEARCH MODE</Tag>} />
     {q.data&&<div className="grid gap-4 xl:grid-cols-[1.1fr_.9fr]"><Panel title="Environment" meta={<Tag tone="amber">{q.data.mode}</Tag>}><div className="grid gap-3 sm:grid-cols-2"><div className="rounded border border-border bg-[#12161c] p-3"><div className="mono text-[9px] uppercase tracking-wider text-slate-600">Data designation</div><div className="mt-2"><SimStamp label={q.data.dataLabel}/></div></div><div className="rounded border border-border bg-[#12161c] p-3"><div className="mono text-[9px] uppercase tracking-wider text-slate-600">Trading capability</div><div className="mt-2 flex items-center gap-2 text-[11px] text-slate-300"><span className="h-1.5 w-1.5 rounded-full bg-slate-500"/>{q.data.tradingEnabled?'Enabled':'Disabled'}</div></div></div><div className="mt-4 rounded border border-emerald-900/40 bg-emerald-950/15 p-4"><div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-200"><Shield size={14}/> Live execution is unavailable</div><p className="mt-2 max-w-xl text-[10px] leading-relaxed text-slate-500">This workspace is a multi-agent research demo. Portfolio values, backtests and insights are simulated, and so is market data unless stamped LIVE_PRICES. No order pathway is connected.</p></div></Panel>
       <Panel title="Integration readiness" meta={<span className="mono text-[9px] text-slate-600">{q.data.integrations.length} SERVICES</span>}><div className="space-y-1">{q.data.integrations.map((i)=><div key={i.name} className="flex items-center justify-between gap-3 border-b border-border/70 py-3 last:border-0" data-testid={`integration-${i.name}`}><div className="flex items-center gap-3"><div className="grid h-8 w-8 place-items-center rounded border border-border bg-[#12161c] text-slate-500"><Database size={14}/></div><div><div className="text-[10px] text-slate-300">{i.name}</div><div className="mt-1 text-[9px] text-slate-600">{i.note}</div></div></div><Tag tone={i.status==='READY'?'green':i.status==='PLANNED'?'amber':'muted'}>{titleCase(i.status)}</Tag></div>)}</div></Panel>
     </div>}
@@ -288,6 +400,7 @@ function Router() {
     <Route path="/collaboration" component={Collaboration}/>
     <Route path="/risk" component={Risk}/>
     <Route path="/trades" component={Trades}/>
+    <Route path="/audit" component={TradeAudit}/>
     <Route path="/settings" component={Settings}/>
     <Route><div className="panel p-10 text-center"><div className="display text-2xl">Route not found</div><Link href="/" className="mt-4 inline-block text-xs text-emerald-300">Return to overview</Link></div></Route>
   </Switch></RoutedErrorBoundary></Frame>;

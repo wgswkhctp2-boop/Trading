@@ -554,6 +554,68 @@ export interface ExecutionReport {
   dataLabel: ExecutionReportDataLabel;
 }
 
+export interface TradeAuditInput {
+  /**
+     * @minLength 1
+     * @maxLength 2000000
+     */
+  csv: string;
+  /**
+     * @maximum 1000000000
+     * @exclusiveMinimum 0
+     */
+  startingBalance: number;
+  /**
+     * @minimum 0
+     * @maximum 5
+     */
+  feePercentPerSide: number;
+}
+
+export interface AuditEquityPoint {
+  timestamp: string;
+  beforeCosts: number;
+  afterCosts: number;
+}
+
+export type TradeAuditReportVerdict = typeof TradeAuditReportVerdict[keyof typeof TradeAuditReportVerdict];
+
+
+export const TradeAuditReportVerdict = {
+  PROFIT_BEYOND_CHANCE: 'PROFIT_BEYOND_CHANCE',
+  NOT_DISTINGUISHABLE: 'NOT_DISTINGUISHABLE',
+  LOSS_BEYOND_CHANCE: 'LOSS_BEYOND_CHANCE',
+  TOO_FEW_TRADES: 'TOO_FEW_TRADES',
+} as const;
+
+export interface TradeAuditReport {
+  verdict: TradeAuditReportVerdict;
+  tradesCount: number;
+  tradingDays: number;
+  firstTradeAt: string;
+  lastTradeAt: string;
+  grossPnl: number;
+  costs: number;
+  netPnl: number;
+  startingBalance: number;
+  finalBalance: number;
+  netReturnPercent: number;
+  winRate: number;
+  /** @nullable */
+  profitFactor: number | null;
+  maxDrawdownPercent: number;
+  averageGrossBps: number;
+  averageNetBps: number;
+  averageNetLowBps: number;
+  averageNetHighBps: number;
+  chancePercent: number;
+  netPnlWithoutBestTrade: number;
+  /** @nullable */
+  marketChangePercent: number | null;
+  warnings: string[];
+  equityCurve: AuditEquityPoint[];
+}
+
 export interface PipelineRunInput {
   /**
      * @minLength 1

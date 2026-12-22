@@ -7,6 +7,7 @@ The account lives in memory; the summary printed at the end is its only record.
 """
 
 import argparse
+import csv
 import json
 import logging
 import time
@@ -100,6 +101,27 @@ def summary(broker: PaperBroker) -> dict:
     }
 
 
+def write_trades(broker: PaperBroker, path: str) -> None:
+    """Closed trades in the format the app's Trade audit screen reads."""
+    with open(path, "w", newline="", encoding="utf-8") as file:
+        out = csv.writer(file)
+        out.writerow("opened_at closed_at symbol side quantity entry_price exit_price fee".split())
+        for p in broker.positions:
+            if p.closed_at is not None:
+                out.writerow(
+                    [
+                        p.opened_at.isoformat(),
+                        p.closed_at.isoformat(),
+                        p.symbol,
+                        p.side.value,
+                        p.quantity,
+                        p.entry_price,
+                        p.exit_price,
+                        p.entry_fee + p.exit_fee,
+                    ]
+                )
+
+
 def _decimal(text: str) -> Decimal:
     try:
         value = Decimal(text)
@@ -121,6 +143,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--slippage", type=_decimal, default=BrokerConfig.slippage_rate)
     parser.add_argument("--leverage", type=_decimal, default=Decimal(1))
     parser.add_argument("--poll-seconds", type=float, default=5.0)
+    parser.add_argument("--trades-out", help="write closed trades to this CSV file")
     args = parser.parse_args(argv)
     try:
         config = BrokerConfig(fee_rate=args.fee, slippage_rate=args.slippage)
@@ -165,6 +188,8 @@ def main(argv: list[str] | None = None) -> None:
                 time.sleep(args.poll_seconds)
         except KeyboardInterrupt:
             pass
+    if args.trades_out:
+        write_trades(broker, args.trades_out)
     print(json.dumps(summary(broker), indent=2))
 
 

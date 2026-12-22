@@ -32,6 +32,8 @@ import type {
   RiskSettings,
   RiskSettingsInput,
   SystemStatus,
+  TradeAuditInput,
+  TradeAuditReport,
   TradeRecord,
   TradingAgent,
   TradingSignal,
@@ -1106,5 +1108,94 @@ export const useRunTradingPipeline = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getRunTradingPipelineMutationOptions(options));
+    }
+
+export const getAuditTradeHistoryUrl = () => {
+
+
+
+
+  return `/api/trading/trade-audit`
+}
+
+/**
+ * Result after costs and whether it can be told apart from chance. The file is processed in memory and not stored.
+ * @summary Audit an uploaded trade history
+ */
+export const auditTradeHistory = async (tradeAuditInput: TradeAuditInput, options?: Parameters<typeof customFetch>[1]): Promise<TradeAuditReport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TradeAuditReport>(getAuditTradeHistoryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tradeAuditInput)
+  }
+);}
+
+
+
+
+
+export const getAuditTradeHistoryMutationKey = () => ['auditTradeHistory'] as const;
+
+export const getAuditTradeHistoryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof auditTradeHistory>>, TError,AuditTradeHistoryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof auditTradeHistory>>, TError,AuditTradeHistoryMutationVariables, TContext> => {
+
+const mutationKey = getAuditTradeHistoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof auditTradeHistory>>, AuditTradeHistoryMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  auditTradeHistory(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AuditTradeHistoryMutationResult = NonNullable<Awaited<ReturnType<typeof auditTradeHistory>>>
+    export type AuditTradeHistoryMutationBody = BodyType<TradeAuditInput>
+    export type AuditTradeHistoryMutationError = ErrorType<void>
+    export type AuditTradeHistoryMutationVariables = {data: BodyType<TradeAuditInput>}
+
+    /**
+ * @summary Audit an uploaded trade history
+ */
+export const useAuditTradeHistory = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof auditTradeHistory>>, TError,AuditTradeHistoryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof auditTradeHistory>>,
+        TError,
+        AuditTradeHistoryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAuditTradeHistoryMutationOptions(options));
     }
 
