@@ -6,6 +6,10 @@ Supported layouts, detected from the first line:
   ``<DATE> <TIME> <OPEN> <HIGH> <LOW> <CLOSE> <TICKVOL> <VOL> <SPREAD>``,
   dates like ``2024.01.02`` and times like ``00:15:00``.
 - MetaTrader 4 style: no header, ``2024.01.02,00:15,open,high,low,close,volume``.
+- Dukascopy web export of candles: ``Gmt time,Open,High,Low,Close,Volume`` with times like
+  ``02.01.2024 00:15:00.000``, or a ``Local time`` column that carries ``GMT+0100``.
+  Zero-volume flat bars (the closed market) are dropped and counted.
+- dukascopy-node (npm) CSV: ``timestamp,open,high,low,close`` with epoch milliseconds.
 - Generic: a header with ``timestamp`` (or ``date`` and ``time``) plus ``open,high,low,close``;
   ISO 8601 timestamps.
 
@@ -19,17 +23,19 @@ Bars finer than 15 minutes (M1, M5) can be resampled to 15m with ``resample_to_1
 
 import csv
 import io
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from app.domain.schemas import MarketCandle
 
 FIFTEEN_MINUTES = timedelta(minutes=15)
 _DATE_FORMATS = ("%Y.%m.%d", "%Y-%m-%d", "%Y/%m/%d", "%d.%m.%Y")
-_TIME_FORMATS = ("%H:%M:%S", "%H:%M")
+_TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%H:%M:%S.%f")
+_GMT_SUFFIX = re.compile(r"\s*GMT([+-])(\d{2}):?(\d{2})$", re.IGNORECASE)
 
 
 class CsvFormatError(ValueError):
@@ -85,6 +91,8 @@ def _parse_time(text: str) -> timedelta:
 
 def _parse_iso(text: str) -> datetime:
     value = text.strip().replace("Z", "+00:00")
+    if value.isdigit() and len(value) == 13:  # epoch milliseconds, always UTC
+        return datetime.fromtimestamp(int(value) / 1000, UTC)
     try:
         return datetime.fromisoformat(value)
     except ValueError:
@@ -93,6 +101,19 @@ def _parse_iso(text: str) -> datetime:
             date_part, time_part = value.split(" ", 1)
             return _parse_date(date_part) + _parse_time(time_part)
         raise
+
+
+def _parse_dukascopy(text: str, column: str) -> datetime:
+    """Always returns an aware datetime: these exports state their own time zone."""
+    value, zone = text.strip(), UTC
+    suffix = _GMT_SUFFIX.search(value)
+    if suffix:
+        sign = 1 if suffix[1] == "+" else -1
+        zone = timezone(sign * timedelta(hours=int(suffix[2]), minutes=int(suffix[3])))
+        value = value[: suffix.start()]
+    elif column == "local time":
+        raise ValueError("local time without a GMT offset")
+    return _parse_iso(value).replace(tzinfo=zone)
 
 
 def _normalise_header(cell: str) -> str:
@@ -136,17 +157,28 @@ def parse_csv(
 
             def when(row: list[str]) -> datetime:
                 return _parse_date(row[d_i]) + _parse_time(row[t_i])
+        elif duka := next((n for n in ("gmt time", "local time") if n in header), None):
+            layout = "dukascopy"
+            duka_i = header.index(duka)
+
+            def when(row: list[str]) -> datetime:
+                return _parse_dukascopy(row[duka_i], duka)
         else:
             ts_name = next(
                 (n for n in ("timestamp", "datetime", "time", "date") if n in header), None
             )
             if ts_name is None:
-                raise CsvFormatError("Header has prices but no timestamp/date/time column.")
+                raise CsvFormatError(
+                    "Header has prices but no recognised time column. "
+                    "For Dukascopy, export with GMT (UTC) time."
+                )
             layout = "generic"
             ts_i = header.index(ts_name)
 
             def when(row: list[str]) -> datetime:
                 return _parse_iso(row[ts_i])
+    elif any(n.startswith("ask") for n in header) and any(n.startswith("bid") for n in header):
+        raise CsvFormatError("This is a tick file; export 15-minute (or 1-minute) candles instead.")
     else:
         # Headerless MT4 style: date, time, open, high, low, close[, volume]
         try:
@@ -166,6 +198,7 @@ def parse_csv(
         def when(row: list[str]) -> datetime:
             return _parse_date(row[0]) + _parse_time(row[1])
 
+    volume_i = header.index("volume") if layout == "dukascopy" and "volume" in header else None
     report = LoadReport(path=source, layout=layout)
     by_ts: dict[datetime, MarketCandle] = {}
     for row in body:
@@ -173,8 +206,12 @@ def parse_csv(
         try:
             ts = when(row)
             o, h, lo, c = (float(row[col[k]]) for k in ("open", "high", "low", "close"))
+            closed_market = volume_i is not None and float(row[volume_i]) == 0 and o == h == lo == c
         except (ValueError, IndexError):
             report.rejected["unparseable"] += 1
+            continue
+        if closed_market:
+            report.rejected["closed_market_flat"] += 1
             continue
         reason = _validate(o, h, lo, c)
         if reason:

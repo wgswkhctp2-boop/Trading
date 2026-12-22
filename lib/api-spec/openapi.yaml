@@ -198,9 +198,10 @@ paths:
     post:
       operationId: runTradingPipeline
       tags: [pipeline]
-      summary: Run one simulated 15m pipeline cycle
+      summary: Run one 15m pipeline cycle
       description: >-
-        Deterministic analytics, rule-based decision and hard risk gate on simulated data.
+        Deterministic analytics, rule-based decision and hard risk gate. Prices are simulated
+        unless dataLabel is LIVE_PRICES; the account and execution are always simulated.
         The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry
         candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
       requestBody:
@@ -218,6 +219,8 @@ paths:
                 $ref: "#/components/schemas/PipelineRun"
         "404":
           description: Instrument is not available in demo mode
+        "503":
+          description: The configured real price source failed; no simulated fallback is used
 components:
   schemas:
     HealthStatus:
@@ -450,7 +453,7 @@ components:
         patternsDetected:
           type: array
           items: { type: string }
-        dataLabel: { type: string, enum: [SIMULATED] }
+        dataLabel: { type: string, enum: [SIMULATED, LIVE_PRICES] }
     RegimeMap:
       type: object
       required: [structure, keyLevels, atrPct, session]
@@ -527,7 +530,7 @@ components:
         interval: { type: string, enum: [15m] }
         ts: { type: string, format: date-time }
         mode: { type: string, enum: [DEMO] }
-        dataLabel: { type: string, enum: [SIMULATED] }
+        dataLabel: { type: string, enum: [SIMULATED, LIVE_PRICES] }
         signals:
           type: array
           items: { $ref: "#/components/schemas/Signal" }

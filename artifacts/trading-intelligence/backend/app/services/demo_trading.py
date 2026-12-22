@@ -424,6 +424,19 @@ class DemoTradingService:
                     ),
                 ),
                 IntegrationStatus(
+                    name="Capital.com EUR/USD prices",
+                    status=(
+                        "READY"
+                        if app_settings.market_data_source == "capital"
+                        else "NOT_CONFIGURED"
+                    ),
+                    note=(
+                        "Demo-account prices, read-only, used for EURUSD pipeline cycles."
+                        if app_settings.market_data_source == "capital"
+                        else "Off (MARKET_DATA_SOURCE=demo). All prices are simulated."
+                    ),
+                ),
+                IntegrationStatus(
                     name="XGBoost",
                     status="PLANNED",
                     note="Optional research dependency; no trained model is included.",

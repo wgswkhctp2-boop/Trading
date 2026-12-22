@@ -11,4 +11,5 @@ export type SignalDataLabel = typeof SignalDataLabel[keyof typeof SignalDataLabe
 
 export const SignalDataLabel = {
   SIMULATED: 'SIMULATED',
+  LIVE_PRICES: 'LIVE_PRICES',
 } as const;

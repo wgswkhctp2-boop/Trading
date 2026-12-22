@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 DemoMode = Literal["DEMO"]
 DataLabel = Literal["SIMULATED"]
+# Where a pipeline cycle's prices came from. The account and execution stay simulated either way.
+PriceDataLabel = Literal["SIMULATED", "LIVE_PRICES"]
 Interval = Literal["1D", "1W", "1M"]
 
 
@@ -208,7 +210,7 @@ class Signal(ApiModel):
     dataQuality: DataQuality
     moduleVersion: str
     patternsDetected: list[str] = Field(default_factory=list)
-    dataLabel: DataLabel = "SIMULATED"
+    dataLabel: PriceDataLabel = "SIMULATED"
 
 
 class RegimeMap(ApiModel):
@@ -285,7 +287,7 @@ class PipelineRun(ApiModel):
     interval: Literal["15m"] = "15m"
     ts: datetime
     mode: DemoMode = "DEMO"
-    dataLabel: DataLabel = "SIMULATED"
+    dataLabel: PriceDataLabel = "SIMULATED"
     signals: list[Signal]
     regime: RegimeMap
     volatility: VolatilityState

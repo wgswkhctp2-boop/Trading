@@ -274,8 +274,8 @@ export const GetTradingSystemStatusResponse = zod.object({
 
 
 /**
- * Deterministic analytics, rule-based decision and hard risk gate on simulated data. The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
- * @summary Run one simulated 15m pipeline cycle
+ * Deterministic analytics, rule-based decision and hard risk gate. Prices are simulated unless dataLabel is LIVE_PRICES; the account and execution are always simulated. The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
+ * @summary Run one 15m pipeline cycle
  */
 export const runTradingPipelineBodySymbolMax = 16;
 
@@ -322,7 +322,7 @@ export const RunTradingPipelineResponse = zod.object({
   "interval": zod.enum(['15m']),
   "ts": zod.coerce.date(),
   "mode": zod.enum(['DEMO']),
-  "dataLabel": zod.enum(['SIMULATED']),
+  "dataLabel": zod.enum(['SIMULATED', 'LIVE_PRICES']),
   "signals": zod.array(zod.object({
   "agentId": zod.enum(['trend-hunter', 'volatility-analyst', 'pattern-hunter', 'market-analyst']),
   "cycleId": zod.string(),
@@ -340,7 +340,7 @@ export const RunTradingPipelineResponse = zod.object({
   "dataQuality": zod.enum(['OK', 'DEGRADED', 'STALE']),
   "moduleVersion": zod.string(),
   "patternsDetected": zod.array(zod.string()),
-  "dataLabel": zod.enum(['SIMULATED'])
+  "dataLabel": zod.enum(['SIMULATED', 'LIVE_PRICES'])
 })),
   "regime": zod.object({
   "structure": zod.enum(['trend_up', 'trend_down', 'range', 'expansion', 'contraction']),

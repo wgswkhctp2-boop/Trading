@@ -42,6 +42,7 @@ Premium quantitative-terminal direction: dark theme, elegant typography, interac
 
 ## Gotchas
 
+- `MARKET_DATA_SOURCE=capital` needs three `CAPITAL_*` secrets; without them the Python API refuses to start.
 - Demo risk changes are not persisted and are not connected to execution.
 - Restart the Python API workflow after backend or environment changes.
 - Regenerate the typed client after changing the OpenAPI contract.

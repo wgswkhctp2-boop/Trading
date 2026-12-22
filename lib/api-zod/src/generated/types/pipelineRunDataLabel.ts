@@ -11,4 +11,5 @@ export type PipelineRunDataLabel = typeof PipelineRunDataLabel[keyof typeof Pipe
 
 export const PipelineRunDataLabel = {
   SIMULATED: 'SIMULATED',
+  LIVE_PRICES: 'LIVE_PRICES',
 } as const;

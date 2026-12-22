@@ -6,9 +6,11 @@ analytics -> decision engine -> [critic, only on an entry candidate, only if ena
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from app.analytics import AnalyticsSignalSource
-from app.core.settings import settings
+from app.connectors.capital_com import EPICS, CapitalComCandleSource
+from app.core.settings import Settings, settings
 from app.decision.engine import RuleDecisionEngine
 from app.decision.llm_critic import ClaudeCritic, apply_review
 from app.decision.risk_gate import HardRiskGate
@@ -21,7 +23,7 @@ from app.domain.ports import (
     RiskGate,
     SignalSource,
 )
-from app.domain.schemas import CriticReview, PipelineRun, RiskSettings
+from app.domain.schemas import CriticReview, PipelineRun, PriceDataLabel, RiskSettings
 from app.services.demo_trading import DemoSink, demo_trading_service
 
 logger = logging.getLogger(__name__)
@@ -41,6 +43,7 @@ class TradingPipeline:
         risk_settings: Callable[[], RiskSettings],
         critic: Critic | None = None,
         entry_threshold: float | None = None,
+        data_label: PriceDataLabel = "SIMULATED",
     ) -> None:
         self.candles = candles
         self.account = account
@@ -50,6 +53,7 @@ class TradingPipeline:
         self.sink = sink
         self.risk_settings = risk_settings
         self.critic = critic
+        self.data_label = data_label
         self.entry_threshold = (
             entry_threshold
             if entry_threshold is not None
@@ -86,7 +90,8 @@ class TradingPipeline:
             cycleId=cycle_id,
             symbol=symbol,
             ts=report.ts,
-            signals=report.signals,
+            dataLabel=self.data_label,
+            signals=[s.model_copy(update={"dataLabel": self.data_label}) for s in report.signals],
             regime=report.regime,
             volatility=report.volatility,
             decision=decision,
@@ -114,4 +119,40 @@ def build_demo_pipeline(critic: Critic | None = None) -> TradingPipeline:
     )
 
 
-demo_pipeline = build_demo_pipeline(build_critic())
+def build_live_price_pipeline(
+    candles: CandleSource,
+    critic: Critic | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> TradingPipeline:
+    """Real fx prices in; the demo account, the same risk gate and DemoSink stay in place."""
+    return TradingPipeline(
+        candles=candles,
+        account=demo_trading_service,
+        signal_source=AnalyticsSignalSource(calendar="fx", clock=clock),
+        engine=RuleDecisionEngine(),
+        risk_gate=HardRiskGate(),
+        sink=DemoSink(),
+        risk_settings=demo_trading_service.get_risk_settings,
+        critic=critic,
+        data_label="LIVE_PRICES",
+    )
+
+
+def build_live_pipelines(config: Settings, critic: Critic | None) -> dict[str, TradingPipeline]:
+    """Pipelines on real prices, by symbol. Empty unless MARKET_DATA_SOURCE=capital."""
+    if config.market_data_source != "capital":
+        return {}
+    source = CapitalComCandleSource(
+        config.capital_api_key, config.capital_identifier, config.capital_api_password
+    )
+    pipeline = build_live_price_pipeline(source, critic)
+    return {symbol: pipeline for symbol in EPICS}
+
+
+_critic = build_critic()
+demo_pipeline = build_demo_pipeline(_critic)
+live_pipelines = build_live_pipelines(settings, _critic)
+
+
+def pipeline_for(symbol: str) -> TradingPipeline:
+    return live_pipelines.get(symbol.upper(), demo_pipeline)

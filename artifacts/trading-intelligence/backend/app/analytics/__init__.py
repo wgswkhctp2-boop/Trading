@@ -5,7 +5,7 @@ If the series is too short or stale it fails closed: every signal is NEUTRAL wit
 ``dataQuality``, which the DecisionEngine always turns into HOLD.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 
 from app.analytics import context, patterns, structure, trend, volatility
@@ -56,12 +56,24 @@ def compute(
 
 
 class AnalyticsSignalSource:
-    """SignalSource port implementation backed by the deterministic modules above."""
+    """SignalSource port implementation backed by the deterministic modules above.
+
+    Real prices need ``clock`` so that old bars (feed down, market closed) count as STALE.
+    """
+
+    def __init__(
+        self,
+        calendar: context.MarketCalendar = "24x7",
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.calendar = calendar
+        self.clock = clock
 
     def compute(
         self, candles: Sequence[MarketCandle], symbol: str, cycle_id: str
     ) -> AnalyticsReport:
-        return compute(candles, symbol, cycle_id)
+        now = self.clock() if self.clock else None
+        return compute(candles, symbol, cycle_id, now=now, calendar=self.calendar)
 
 
 def _fail_closed(

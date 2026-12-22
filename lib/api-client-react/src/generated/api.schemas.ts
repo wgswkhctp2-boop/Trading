@@ -371,6 +371,7 @@ export type SignalDataLabel = typeof SignalDataLabel[keyof typeof SignalDataLabe
 
 export const SignalDataLabel = {
   SIMULATED: 'SIMULATED',
+  LIVE_PRICES: 'LIVE_PRICES',
 } as const;
 
 export interface Signal {
@@ -579,6 +580,7 @@ export type PipelineRunDataLabel = typeof PipelineRunDataLabel[keyof typeof Pipe
 
 export const PipelineRunDataLabel = {
   SIMULATED: 'SIMULATED',
+  LIVE_PRICES: 'LIVE_PRICES',
 } as const;
 
 export interface PipelineRun {

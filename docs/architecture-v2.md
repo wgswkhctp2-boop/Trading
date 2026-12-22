@@ -196,3 +196,4 @@ Pytania z sekcji 9 rozstrzygnięto wartościami domyślnymi z tego dokumentu; ws
 - **Nazwy pól w API:** camelCase (`agentId`, `regimeOk`, …), zgodnie z istniejącym kontraktem; sekcja 5 używa snake_case tylko jako szkicu.
 - **Limity RiskGate:** `riskPerTradePercent` i `dailyLossLimitPercent` z ustawień są obcinane do twardych 0.5% / 2%; ustawienia mogą limity tylko zaostrzyć.
 - **Critic:** `claude-haiku-5-5` (zmienna `CRITIC_MODEL`); błąd lub brak odpowiedzi Critica = weto (fail-closed).
+- **Prawdziwe ceny EUR/USD (opcja):** `MARKET_DATA_SOURCE=capital` podłącza `CandleSource` z konta demo Capital.com, tylko do odczytu, z oznaczeniem `LIVE_PRICES`. Awaria źródła = błąd 503, nigdy ceny symulowane. Konto i wykonanie zostają symulowane.

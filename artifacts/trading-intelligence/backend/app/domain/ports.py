@@ -35,6 +35,10 @@ class StrategyRunner(Protocol):
 # --- Architecture v2 ports --------------------------------------------------------------
 
 
+class MarketDataUnavailable(RuntimeError):
+    """A real price source failed. The cycle stops; simulated prices never take its place."""
+
+
 class CandleSource(Protocol):
     """Supplies the 15m OHLC series a pipeline cycle runs on."""
 

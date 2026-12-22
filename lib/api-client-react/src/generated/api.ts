@@ -1028,8 +1028,8 @@ export const getRunTradingPipelineUrl = () => {
 }
 
 /**
- * Deterministic analytics, rule-based decision and hard risk gate on simulated data. The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
- * @summary Run one simulated 15m pipeline cycle
+ * Deterministic analytics, rule-based decision and hard risk gate. Prices are simulated unless dataLabel is LIVE_PRICES; the account and execution are always simulated. The optional LLM critic runs only when AGENTS_ENABLED=true and only for an entry candidate. Approved decisions are recorded by the in-memory demo sink; no order is sent.
+ * @summary Run one 15m pipeline cycle
  */
 export const runTradingPipeline = async (pipelineRunInput: PipelineRunInput, options?: Parameters<typeof customFetch>[1]): Promise<PipelineRun> => {
 
@@ -1095,7 +1095,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RunTradingPipelineMutationVariables = {data: BodyType<PipelineRunInput>}
 
     /**
- * @summary Run one simulated 15m pipeline cycle
+ * @summary Run one 15m pipeline cycle
  */
 export const useRunTradingPipeline = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runTradingPipeline>>, TError,RunTradingPipelineMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

@@ -3,6 +3,7 @@
 This Python service powers the web app's demo workspace. Its market candles,
 signals, account values, strategy results, and trade history are generated
 examples. They are not live market data, investment advice, or real trades.
+The one exception is opt-in: EURUSD pipeline cycles can read real prices (see below).
 
 ## Run locally
 
@@ -59,6 +60,36 @@ python -m app.research.backtest --csv data/EURUSD.csv --tz-offset-hours 2 \
   dropped and counted in the `load` section of the output; nothing is filled in.
 - Check `degraded_cycles` in the result: a high count means gaps in the data, not a quiet market.
 
+- `--cost`: spread + commission + slippage per round trip in price units (`0.0001` = 1 pip on
+  EUR/USD). The default is 0, which makes results look better than they are; always set it.
+  Position size is based on the stop distance alone, so a stopped trade loses 0.5% plus this cost.
+
+### EUR/USD history from Dukascopy
+
+Free, no account. Either export M15 candles with GMT time from
+<https://www.dukascopy.com/swiss/english/marketwatch/historical/>, or in a shell with Node:
+
+```sh
+npx dukascopy-node -i eurusd -from 2024-01-01 -to 2025-01-01 -t m15 -f csv -dir data -fn EURUSD
+python -m app.research.backtest --csv data/EURUSD.csv --cost 0.0001
+```
+
+Both formats state their own time zone, so `--tz-offset-hours` is ignored for them.
+`data/` is not committed.
+
+### Real EUR/USD prices from Capital.com (demo account)
+
+1. Open a Capital.com demo account and turn on two-factor authentication.
+2. In Settings > API integrations, generate a key and give it its own password.
+3. Set these as secrets (Replit Secrets or a local `.env`), then restart the API:
+   `MARKET_DATA_SOURCE=capital`, `CAPITAL_API_KEY`, `CAPITAL_IDENTIFIER` (your login) and
+   `CAPITAL_API_PASSWORD` (the key's password, not the login password).
+4. Check it: `python -m app.research.check_capital`
+
+EURUSD cycles then carry `dataLabel: LIVE_PRICES`. Other symbols, the account and execution
+stay simulated. If the source fails, the API answers 503 instead of using simulated prices.
+When the market is closed the bars are STALE and the decision is HOLD.
+
 The critic, the `--compare-critic` run and the debate script call the Claude API: install
 `.[critic]` and sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`).
 
@@ -77,7 +108,7 @@ python -m pytest
 - `app/research/` — offline backtest and debate scripts
 - `app/data/` — CSV loader for historical candles (offline research only)
 - `app/agents/` — roster shown in the UI (descriptive metadata only) and collaboration examples
-- `app/connectors/` — integration boundaries; MetaTrader 5 is deliberately unavailable
+- `app/connectors/` — read-only Capital.com demo prices; MetaTrader 5 is deliberately unavailable
 - `app/core/` — environment-backed settings and safe defaults
 - `app/domain/` — response models and replaceable provider/repository interfaces
 - `app/services/` — demo data, demo port implementations and the pipeline wiring

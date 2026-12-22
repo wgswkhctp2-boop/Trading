@@ -80,6 +80,8 @@ class BacktestReport:
     sharpe: float
     benchmark_return_pct: float
     decision_log_sha256: str
+    # Spread + commission + slippage per round trip, in price units. 0 = costs ignored.
+    cost_per_trade: float = 0.0
     critic_calls: int = 0
     critic_cost_usd: float = 0.0
     critic_cost_per_day_usd: float = 0.0
@@ -112,6 +114,7 @@ def run_backtest(
     risk_settings: RiskSettings | None = None,
     calendar: MarketCalendar = "24x7",
     data_source: str = "demo (SIMULATED)",
+    trade_cost: float = 0.0,
 ) -> BacktestReport:
     engine = RuleDecisionEngine()
     gate = HardRiskGate()
@@ -188,7 +191,7 @@ def run_backtest(
         target = entry + TARGET_R * stop_dist if side == "LONG" else entry - TARGET_R * stop_dist
         exit_i, exit_px, reason = _simulate_exit(candles, i + 1, side, entry, stop, target)
         move = (exit_px - entry) if side == "LONG" else (entry - exit_px)
-        r_mult = move / stop_dist
+        r_mult = (move - trade_cost) / stop_dist
         pnl = equity * verdict.finalSizePercent / 100 * r_mult
         equity += pnl
         day_pnl += pnl
@@ -238,6 +241,7 @@ def run_backtest(
         sharpe=round(sharpe, 3),
         benchmark_return_pct=round(benchmark, 3),
         decision_log_sha256=digest,
+        cost_per_trade=trade_cost,
         critic_calls=calls,
         critic_cost_usd=round(cost, 4),
         critic_cost_per_day_usd=round(cost / days, 4),
@@ -274,6 +278,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--start", type=_date, help="first day to include, YYYY-MM-DD (UTC)")
     parser.add_argument("--end", type=_date, help="first day to exclude, YYYY-MM-DD (UTC)")
+    parser.add_argument(
+        "--cost",
+        type=float,
+        default=0.0,
+        help="round-trip cost (spread, commission, slippage) in price units: 0.0001 = 1 pip",
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--critic", action="store_true", help="run with the LLM Critic")
     group.add_argument(
@@ -281,6 +291,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
+    if not 0 <= args.cost < float("inf"):
+        parser.error("--cost must be zero or more.")
     if (args.critic or args.compare_critic) and not settings.agents_enabled:
         parser.error("The Critic is an LLM call; set AGENTS_ENABLED=true to use it.")
 
@@ -304,7 +316,9 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     def run(critic: Critic | None) -> dict:
         return _summary(
-            run_backtest(candles, symbol, critic, calendar=calendar, data_source=source)
+            run_backtest(
+                candles, symbol, critic, calendar=calendar, data_source=source, trade_cost=args.cost
+            )
         )
 
     if args.compare_critic:

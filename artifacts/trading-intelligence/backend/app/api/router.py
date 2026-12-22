@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query
 
+from app.domain.ports import MarketDataUnavailable
 from app.domain.schemas import (
     AgentMessage,
     BacktestInput,
@@ -18,7 +19,7 @@ from app.domain.schemas import (
     TradingStrategy,
 )
 from app.services.demo_trading import demo_trading_service
-from app.services.pipeline import demo_pipeline
+from app.services.pipeline import pipeline_for
 
 router = APIRouter()
 
@@ -94,13 +95,17 @@ def get_system_status() -> SystemStatus:
 
 @router.post("/pipeline/run", response_model=PipelineRun, tags=["pipeline"])
 def run_pipeline(request: PipelineRunInput) -> PipelineRun:
-    """Run one v2 cycle on simulated 15m data: analytics, rule decision, risk gate.
+    """Run one v2 cycle on 15m candles: analytics, rule decision, risk gate.
+
+    Prices are simulated, except EURUSD when MARKET_DATA_SOURCE=capital; see `dataLabel`.
 
     Approved decisions go to the in-memory DemoSink only; no order is sent anywhere.
     """
     try:
-        return demo_pipeline.run(request.symbol)
+        return pipeline_for(request.symbol).run(request.symbol)
     except KeyError as error:
         raise HTTPException(
             status_code=404, detail="Instrument is not available in demo mode"
         ) from error
+    except MarketDataUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error

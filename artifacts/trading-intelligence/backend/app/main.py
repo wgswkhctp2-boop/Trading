@@ -35,7 +35,7 @@ def print_agent_initialization() -> None:
 app = FastAPI(
     title="AI Trading Intelligence Demo API",
     description=(
-        "Demo-only API. Market data and trade records are simulated; "
+        "Demo-only API. Trade records are simulated; so are prices, unless labelled LIVE_PRICES; "
         "this service cannot execute trades."
     ),
     version="0.1.0",
