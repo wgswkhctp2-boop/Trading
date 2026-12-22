@@ -4,8 +4,8 @@ Demo-only multi-agent market research workspace with a React interface and modul
 
 ## Run & Operate
 
-- `artifacts/trading-intelligence: web` — run the web app workflow
-- `artifacts/trading-intelligence: python-api` — run the Python API workflow
+- `bash run-local.sh` — install dependencies and run the API and web app, then open http://localhost:22814
+  (Linux, macOS or WSL; needs Python 3.11+ and Node.js 22.12+)
 - `pnpm --filter @workspace/trading-intelligence run typecheck` — check the web app
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and schemas after OpenAPI changes
 - For standalone Python development, see `artifacts/trading-intelligence/backend/README.md`
@@ -14,7 +14,7 @@ Demo-only multi-agent market research workspace with a React interface and modul
 
 ## Stack
 
-- pnpm workspace, Node.js 24, TypeScript 5.9
+- pnpm workspace, Node.js 22.12+, TypeScript 5.9
 - Web app: React, Vite, TanStack Query, Recharts
 - Product API: Python 3.11, FastAPI, Pydantic Settings, Uvicorn
 - API client and validation types are generated from OpenAPI with Orval
@@ -31,7 +31,7 @@ Demo-only multi-agent market research workspace with a React interface and modul
 - API and UI data is explicitly simulated; demo agents are illustrative metadata and messages, not live model runs.
 - The API has no order-placement route. Trading execution is fixed off, and the MetaTrader connector fails closed.
 - Risk settings live in process memory for the demo and reset when the Python service restarts.
-- `/api/trading` is routed to FastAPI; other `/api` routes remain on the shared API service.
+- The Vite server forwards `/api/trading` to FastAPI (`API_URL`, default `http://127.0.0.1:22815`).
 
 ## Product
 
@@ -45,9 +45,5 @@ Premium quantitative-terminal direction: dark theme, elegant typography, interac
 
 - `MARKET_DATA_SOURCE=capital` needs three `CAPITAL_*` secrets; without them the Python API refuses to start.
 - Demo risk changes are not persisted and are not connected to execution.
-- Restart the Python API workflow after backend or environment changes.
+- Restart the Python API after backend or environment changes.
 - Regenerate the typed client after changing the OpenAPI contract.
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details

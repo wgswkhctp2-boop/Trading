@@ -8,7 +8,9 @@ Two opt-in exceptions read real prices: EURUSD pipeline cycles and the paper tra
 
 ## Run locally
 
-From this directory:
+Whole app, from the repository root: `bash run-local.sh` (Linux, macOS or WSL).
+
+API only, from this directory:
 
 ```sh
 python -m pip install -r requirements.txt
@@ -105,7 +107,7 @@ an edge after costs; see `docs/research/2026-12-btc-signals.md` at the repositor
 
 1. Open a Capital.com demo account and turn on two-factor authentication.
 2. In Settings > API integrations, generate a key and give it its own password.
-3. Set these as secrets (Replit Secrets or a local `.env`), then restart the API:
+3. Set these in a local `.env`, then restart the API:
    `MARKET_DATA_SOURCE=capital`, `CAPITAL_API_KEY`, `CAPITAL_IDENTIFIER` (your login) and
    `CAPITAL_API_PASSWORD` (the key's password, not the login password).
 4. Check it: `python -m app.research.check_capital`
