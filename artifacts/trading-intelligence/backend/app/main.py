@@ -35,7 +35,7 @@ def print_agent_initialization() -> None:
 app = FastAPI(
     title="AI Trading Intelligence Demo API",
     description=(
-        "Demo-only API. Market data and trade records are simulated; "
+        "Research API. BTC and ETH prices can come from Revolut X; the rest is simulated; "
         "this service cannot execute trades."
     ),
     version="0.1.0",

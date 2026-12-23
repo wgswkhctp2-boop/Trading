@@ -1,5 +1,8 @@
 from fastapi import APIRouter, HTTPException, Query
 
+from app.connectors.revolut_x import RevolutXMarketData
+from app.core.settings import settings
+from app.domain.errors import MarketDataUnavailable
 from app.domain.schemas import (
     AgentMessage,
     BacktestInput,
@@ -18,6 +21,15 @@ from app.domain.schemas import (
 from app.services.demo_trading import demo_trading_service
 
 router = APIRouter()
+live_market_data = (
+    RevolutXMarketData(
+        region=settings.revolut_x_region,
+        maker_fee_percent=settings.revolut_x_maker_fee_percent,
+        taker_fee_percent=settings.revolut_x_taker_fee_percent,
+    )
+    if settings.market_data_provider == "revolut_x"
+    else None
+)
 
 
 @router.get("/healthz", response_model=HealthStatus, tags=["health"])
@@ -46,7 +58,13 @@ def get_market(
     interval: str = Query(default="1D", pattern="^(1D|1W|1M)$"),
 ) -> MarketSnapshot:
     try:
+        if live_market_data and live_market_data.supports(symbol):
+            return live_market_data.get_snapshot(symbol, interval)
         return demo_trading_service.get_market(symbol, interval)
+    except MarketDataUnavailable as error:
+        raise HTTPException(
+            status_code=503, detail="Live market data from Revolut X is unavailable"
+        ) from error
     except KeyError as error:
         raise HTTPException(status_code=404, detail="Instrument is not available in demo mode") from error
 

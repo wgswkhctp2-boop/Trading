@@ -83,13 +83,23 @@ class MarketIndicator(ApiModel):
     unit: str
 
 
+class TradingCosts(ApiModel):
+    bid: float
+    ask: float
+    spreadPercent: float
+    makerFeePercent: float
+    takerFeePercent: float
+
+
 class MarketSnapshot(ApiModel):
     symbol: str
     name: str
     interval: Interval
-    dataLabel: DataLabel = "SIMULATED"
+    dataLabel: Literal["SIMULATED", "LIVE"] = "SIMULATED"
+    source: str = "Demo generator"
     candles: list[MarketCandle]
     indicators: list[MarketIndicator]
+    costs: TradingCosts | None = None
 
 
 class TradingStrategy(ApiModel):

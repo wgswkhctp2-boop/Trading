@@ -3,7 +3,7 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: Demo-only API for AI Trading Intelligence. All market and portfolio values are simulated.
+  description: Demo-only API for AI Trading Intelligence. BTC and ETH prices can be live from Revolut X; everything else is simulated.
 servers:
   - url: /api
     description: Base API path
@@ -70,7 +70,7 @@ paths:
     get:
       operationId: getMarketSnapshot
       tags: [trading]
-      summary: Get simulated price history for an instrument
+      summary: Get price history for an instrument, live or simulated as labelled
       parameters:
         - name: symbol
           in: query
@@ -86,11 +86,13 @@ paths:
             default: 1D
       responses:
         "200":
-          description: Simulated OHLC market snapshot
+          description: OHLC market snapshot
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MarketSnapshot"
+        "503":
+          description: Live market data is unavailable
   /trading/strategies:
     get:
       operationId: getTradingStrategies
@@ -272,18 +274,32 @@ components:
         dataLabel: { type: string, enum: [SIMULATED] }
     MarketSnapshot:
       type: object
-      required: [symbol, name, interval, dataLabel, candles, indicators]
+      required: [symbol, name, interval, dataLabel, source, candles, indicators]
       properties:
         symbol: { type: string }
         name: { type: string }
         interval: { type: string, enum: [1D, 1W, 1M] }
-        dataLabel: { type: string, enum: [SIMULATED] }
+        dataLabel: { type: string, enum: [SIMULATED, LIVE] }
+        source: { type: string }
         candles:
           type: array
           items: { $ref: "#/components/schemas/MarketCandle" }
         indicators:
           type: array
           items: { $ref: "#/components/schemas/MarketIndicator" }
+        costs:
+          oneOf:
+            - $ref: "#/components/schemas/TradingCosts"
+            - type: "null"
+    TradingCosts:
+      type: object
+      required: [bid, ask, spreadPercent, makerFeePercent, takerFeePercent]
+      properties:
+        bid: { type: number }
+        ask: { type: number }
+        spreadPercent: { type: number }
+        makerFeePercent: { type: number }
+        takerFeePercent: { type: number }
     MarketCandle:
       type: object
       required: [timestamp, open, high, low, close]

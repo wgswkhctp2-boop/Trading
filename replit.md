@@ -1,6 +1,6 @@
 # AI Trading Intelligence
 
-Demo-only multi-agent market research workspace with a React interface and modular FastAPI backend. All prices, account values, signals, backtests, and trade records are simulated. The app cannot place real trades.
+Demo-only multi-agent market research workspace with a React interface and modular FastAPI backend. BTC/USD and ETH/USD prices come from the public Revolut X API; all other prices, account values, signals, backtests, and trade records are simulated. The app cannot place real trades.
 
 ## Run & Operate
 
@@ -27,7 +27,7 @@ Demo-only multi-agent market research workspace with a React interface and modul
 
 ## Architecture decisions
 
-- API and UI data is explicitly simulated; demo agents are illustrative metadata and messages, not live model runs.
+- Market data comes from Revolut X for BTC/USD and ETH/USD (`backend/app/connectors/revolut_x.py`, read only, fails closed with 503). Everything else is explicitly simulated; demo agents are illustrative metadata and messages, not live model runs.
 - The API has no order-placement route. Trading execution is fixed off, and the MetaTrader connector fails closed.
 - Risk settings live in process memory for the demo and reset when the Python service restarts.
 - `/api/trading` is routed to FastAPI; other `/api` routes remain on the shared API service.

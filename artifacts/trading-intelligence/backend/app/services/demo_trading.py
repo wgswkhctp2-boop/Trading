@@ -4,6 +4,7 @@ import random
 from datetime import UTC, datetime, timedelta
 
 from app.agents.registry import AGENTS, COLLABORATION
+from app.core.settings import settings
 from app.domain.schemas import (
     AccountSnapshot,
     AgentMessage,
@@ -347,6 +348,13 @@ class DemoTradingService:
                     name="Python API",
                     status="READY",
                     note="Serving simulated demo responses.",
+                ),
+                IntegrationStatus(
+                    name="Revolut X",
+                    status="READY"
+                    if settings.market_data_provider == "revolut_x"
+                    else "NOT_CONFIGURED",
+                    note="Public BTC/USD and ETH/USD prices, read only. No account or orders.",
                 ),
                 IntegrationStatus(
                     name="PostgreSQL",
