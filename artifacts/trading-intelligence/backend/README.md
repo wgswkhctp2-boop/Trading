@@ -167,6 +167,31 @@ No key is needed and no order is sent anywhere. The API and the web app do not u
 - For fx files use `--calendar fx` and set `--spread` and `--fee` to your broker's values.
   Live EUR/USD needs a `QuoteProvider` for Capital.com, which does not exist yet.
 
+### Paper account on a server
+
+On a Debian 12+ or Ubuntu 24.04+ server with systemd, this installs the `trend` account as a
+service that starts with the server and restarts after a crash:
+
+```sh
+sudo apt-get install -y git
+git clone https://github.com/wgswkhctp2-boop/Trading
+sudo bash Trading/deploy/install-paper-account.sh   # run again to update from GitHub
+
+sudo journalctl -u paper-account -n 20              # what it is doing
+sudo cat /var/lib/paper-account/BTCUSD-trend.json   # the account; back up this file
+```
+
+It asks for a price once a minute and opens no port. After the drawdown limit, allow trading
+again with:
+
+```sh
+sudo systemctl stop paper-account
+cd /opt/trading/artifacts/trading-intelligence/backend
+sudo -u paper /opt/paper-venv/bin/python -m app.paper.run \
+  --state /var/lib/paper-account/BTCUSD-trend.json --reset-drawdown
+sudo systemctl start paper-account
+```
+
 The critic, the `--compare-critic` run and the debate script call the Claude API: install
 `.[critic]` and sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`).
 
