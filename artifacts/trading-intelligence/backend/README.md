@@ -136,20 +136,17 @@ No key is needed and no order is sent anywhere. The API and the web app do not u
 - **`trend` (default):** once a week, when the Sunday candle closes (Monday 00:00 UTC), it holds
   BTC if that close is above the average of the last 100 daily closes, otherwise cash. No short
   positions, no leverage, no target. A stop 20% below the entry covers a crash in between; after
-  a stop it waits for the next Sunday. Started midweek, it joins the trend of the
+  a stop it waits for the next Sunday. The risk agent checks every entry with
+  this account's own limits: 2% risk per trade, 4% daily loss and 15% drawdown. Each position is
+  then about 10% of the account. Started midweek, it joins the trend of the
   last Sunday. Expect one to three trades a year, and months in cash.
-- **The risk agent is paused for `trend` by default:** each position uses the whole simulated
-  account, and the 0.5%, 2% and 8% limits do not apply. On past prices this account lost up to
-  55% from its peak. `--risk-agent on` brings the limits back; positions are then about 2.5% of
-  the account. Each setting has its own account file. `RiskGate` itself is unchanged and always
-  on for `intraday` and the API.
 - **`intraday`:** the same analytics, engine and risk gate as the API on 15-minute bars. It showed
   no edge after costs (`docs/research/2026-12-btc-signals.md`).
 
 - Buys fill at the ask, sells at the bid, plus 0.05% slippage and a 0.40% fee on each side
   (`--slippage`, `--fee`). The intraday stop, target and
   2-hour time exit match the backtest.
-- With the risk agent on, the 0.5% risk per trade includes fees and slippage. A price gap past the stop can lose more.
+- The risk per trade (2% for `trend`, 0.5% for `intraday`) includes fees and slippage. A price gap past the stop can lose more.
 - Leverage (1-5, isolated margin) only lowers the margin. An order whose liquidation price
   comes before its stop is refused.
 - A price older than 10 seconds blocks entries, exits and every automatic fill. Gemini's
@@ -162,7 +159,7 @@ No key is needed and no order is sent anywhere. The API and the web app do not u
   trade, once a minute and on exit, and continues from there. Stops touched while the program was
   off are not seen; it warns about that and checks them from the current price on. A damaged file
   is refused, never replaced. To start over, move the file away. Replays are not saved.
-- With the risk agent on, new trades stop at the drawdown limit (8% below the highest equity). An account without open
+- At the drawdown limit (15% below the highest equity, 8% for `intraday`) new trades stop. An account without open
   positions cannot recover by itself, so a person has to allow trading again: stop the program
   and run it once with `--reset-drawdown`. That measures the drawdown from today's equity and
   records the reset in the account file. Do not put this option in an automatic start command.

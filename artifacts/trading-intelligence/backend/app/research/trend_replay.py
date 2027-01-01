@@ -16,7 +16,6 @@ from app.paper.replay import ReplayProvider
 from app.paper.trend import AVERAGE_DAYS, DAY, TrendSession
 from app.research.binance_history import load, load_days
 from app.research.slow_trend import above_average, positions, simulate
-from app.services.demo_trading import demo_trading_service
 
 FIRST, LAST = date(2017, 9, 1), date(2026, 12, 30)
 PERIODS = {
@@ -26,7 +25,7 @@ PERIODS = {
 
 
 def replay(
-    candles: list[MarketCandle], start: datetime, end: datetime, limited: bool
+    candles: list[MarketCandle], start: datetime, end: datetime
 ) -> tuple[PaperBroker, float]:
     """The account after trading from ``start`` to ``end``, and its largest drawdown in percent.
 
@@ -38,7 +37,6 @@ def replay(
         "BTCUSD",
         lambda count: provider.get_candles("BTCUSD", count),
         broker,
-        demo_trading_service.get_risk_settings if limited else None,
         provider.now,
     )
     drawdown = Decimal(0)
@@ -68,15 +66,14 @@ def main() -> None:
             r = simulate(opens, held)
             print(f"  {name:32}{r.total_pct:6.1f}%, drawdown {r.max_drawdown_pct:4.1f}%")
         known = [c for c in candles if c.timestamp < end]
-        for name, limited in (("risk agent paused", False), ("risk agent on", True)):
-            broker, drawdown = replay(known, start, end, limited)
-            done = [p for p in broker.positions if p.net_pnl is not None]
-            print(
-                f"  {'paper account, ' + name:32}{float(broker.equity) / 100 - 100:6.1f}%, "
-                f"drawdown {drawdown:4.1f}%, {len(done)} trades, "
-                f"{sum(p.net_pnl > 0 for p in done)} won, "
-                f"{sum(p.exit_reason is ExitReason.STOP_LOSS for p in done)} stopped"
-            )
+        broker, drawdown = replay(known, start, end)
+        done = [p for p in broker.positions if p.net_pnl is not None]
+        print(
+            f"  {'paper account':32}{float(broker.equity) / 100 - 100:6.1f}%, "
+            f"drawdown {drawdown:4.1f}%, {len(done)} trades, "
+            f"{sum(p.net_pnl > 0 for p in done)} won, "
+            f"{sum(p.exit_reason is ExitReason.STOP_LOSS for p in done)} stopped"
+        )
 
 
 if __name__ == "__main__":

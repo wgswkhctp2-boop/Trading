@@ -124,3 +124,14 @@ def test_max_open_positions(risk_settings):
 def test_gate_vetoes_high_confidence_too(risk_settings):
     v = gate.check(decision(confidence=1.0), vol(), acct(day_pnl=-2.5), risk_settings)
     assert not v.approved
+
+
+def test_higher_caps_are_explicit_and_settings_cannot_raise_any_cap():
+    loose = RiskSettings(
+        riskPerTradePercent=5, dailyLossLimitPercent=20, maxDrawdownPercent=50, maxOpenPositions=20
+    )
+    assert gate.check(decision(), vol(), acct(), loose).finalSizePercent == 0.5
+    higher = HardRiskGate(risk_cap=2, daily_cap=4)
+    assert higher.check(decision(), vol(), acct(), loose).finalSizePercent == 2
+    assert higher.check(decision(), vol(), acct(day_pnl=-3), loose).finalSizePercent == 1
+    assert not higher.check(decision(), vol(), acct(day_pnl=-4), loose).approved

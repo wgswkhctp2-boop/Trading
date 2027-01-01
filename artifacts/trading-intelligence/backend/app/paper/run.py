@@ -1,7 +1,6 @@
 """Run a strategy on a paper account. Not reachable over HTTP; sends no real orders.
 
     python -m app.paper.run                       # mid-term trend on live BTC/USD prices
-    python -m app.paper.run --risk-agent on       # the same with the risk limits
     python -m app.paper.run --strategy intraday   # the older 15-minute strategy
     python -m app.paper.run --strategy intraday --csv data/BTCUSD.csv  # replay history
     python -m app.paper.run --reset-drawdown      # allow trading again after the drawdown limit
@@ -29,7 +28,7 @@ from app.paper.models import BrokerConfig
 from app.paper.replay import ReplayProvider
 from app.paper.session import build_paper_pipeline, close_expired
 from app.paper.state import AccountFile, StateError
-from app.paper.trend import TrendSession
+from app.paper.trend import LIMITS, TrendSession
 from app.services.demo_trading import demo_trading_service
 from app.services.pipeline import TradingPipeline
 
@@ -84,7 +83,7 @@ class LiveSession:
             logger.warning("%s", error)
 
 
-def summary(broker: PaperBroker, max_drawdown: float | None) -> dict:
+def summary(broker: PaperBroker, max_drawdown: float) -> dict:
     closed = [p for p in broker.positions if p.net_pnl is not None]
     return {
         "balance": round(float(broker.balance), 2),
@@ -94,7 +93,7 @@ def summary(broker: PaperBroker, max_drawdown: float | None) -> dict:
         "fees": round(float(sum(p.entry_fee + (p.exit_fee or 0) for p in broker.positions)), 2),
         "open_positions": len(broker.open_positions),
         "drawdown_percent": round(float(broker.drawdown_percent), 2),
-        "stopped_by_drawdown": max_drawdown is not None and broker.drawdown_percent >= max_drawdown,
+        "stopped_by_drawdown": broker.drawdown_percent >= max_drawdown,
         "drawdown_resets": len(broker.drawdown_resets),
         "trade_list": [
             {
@@ -152,7 +151,7 @@ def trade_live(
     broker: PaperBroker,
     account: AccountFile,
     poll_seconds: float,
-    risk: Callable[[], RiskSettings] | None,
+    risk: Callable[[], RiskSettings],
 ) -> None:
     """Run until Ctrl+C or a stop signal, saving after every trade and once a minute.
 
@@ -167,8 +166,7 @@ def trade_live(
         while not stop.is_set():
             session.step()
             account.save_if_needed(broker)
-            was_halted = halted
-            halted = bool(risk) and broker.drawdown_percent >= risk().maxDrawdownPercent
+            was_halted, halted = halted, broker.drawdown_percent >= risk().maxDrawdownPercent
             if halted and not was_halted:
                 logger.warning(
                     "drawdown %.2f%%: no new trades. To go on, stop the program and run it "
@@ -196,11 +194,6 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--symbol", default="BTCUSD", type=str.upper)
     parser.add_argument("--strategy", choices=["trend", "intraday"], default="trend")
-    parser.add_argument(
-        "--risk-agent",
-        choices=["on", "off"],
-        help="off: whole account in one position, no risk limits (trend only, its default)",
-    )
     parser.add_argument("--csv", help="replay this file instead of live prices")
     parser.add_argument("--tz-offset-hours", type=float, default=0.0)
     parser.add_argument("--calendar", choices=["24x7", "fx"], default="24x7")
@@ -210,7 +203,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--leverage", type=_decimal, default=Decimal(1))
     parser.add_argument("--poll-seconds", type=float, default=5.0)
     parser.add_argument(
-        "--state", type=Path, help="live account file (default: data/paper/SYMBOL-ACCOUNT.json)"
+        "--state", type=Path, help="live account file (default: data/paper/SYMBOL-STRATEGY.json)"
     )
     parser.add_argument(
         "--reset-drawdown",
@@ -236,14 +229,8 @@ def main(argv: list[str] | None = None) -> None:
         )
     if args.strategy == "trend" and args.leverage != 1:
         parser.error("--leverage is only for --strategy intraday")
-    if args.strategy == "intraday" and args.risk_agent == "off":
-        parser.error("the intraday strategy needs the risk agent to set position sizes")
-    limited = args.strategy == "intraday" or args.risk_agent == "on"
-    if args.reset_drawdown and not limited:
-        parser.error("the risk agent is paused, so there is no drawdown limit to reset")
-    # The results of the two sizes must not mix, so each has its own account.
-    account_name = "trend-limited" if args.strategy == "trend" and limited else args.strategy
-    risk = demo_trading_service.get_risk_settings if limited else None
+    trend = args.strategy == "trend"
+    risk = (lambda: LIMITS) if trend else demo_trading_service.get_risk_settings
 
     if args.csv:
         logging.basicConfig(level=logging.WARNING)
@@ -268,21 +255,18 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"live prices exist only for: {', '.join(SYMBOLS)}")
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
         live = GeminiPublicProvider()
-        path = args.state or Path("data/paper") / f"{args.symbol}-{account_name}.json"
+        path = args.state or Path("data/paper") / f"{args.symbol}-{args.strategy}.json"
         try:
-            with AccountFile(path, args.symbol, account_name) as account:
+            with AccountFile(path, args.symbol, args.strategy) as account:
                 broker = account.open(live, config)
                 if args.reset_drawdown:
                     reset_drawdown(broker, account, risk().maxDrawdownPercent)
                 else:
-                    if not limited:
-                        logger.warning("RISK AGENT PAUSED: whole account per trade, no limits")
                     if args.strategy == "trend":
                         session = TrendSession(
                             args.symbol,
                             lambda count: live.get_candles(args.symbol, count, "1day"),
                             broker,
-                            risk,
                         )
                     else:
                         pipeline = build_paper_pipeline(live, broker, risk, leverage=args.leverage)
@@ -292,8 +276,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(str(error))
     if args.trades_out:
         write_trades(broker, args.trades_out)
-    limit = risk().maxDrawdownPercent if risk else None
-    print(json.dumps(summary(broker, limit), indent=2))
+    print(json.dumps(summary(broker, risk().maxDrawdownPercent), indent=2))
 
 
 if __name__ == "__main__":

@@ -12,7 +12,6 @@ from app.paper import run
 from app.paper.broker import PaperBroker
 from app.paper.models import ExitReason, Side
 from app.paper.trend import TrendSession, sunday_trend, week_start
-from app.services.demo_trading import demo_trading_service
 
 S = "BTCUSD"
 MONDAY = datetime(2024, 1, 1, tzinfo=UTC)
@@ -47,13 +46,12 @@ class Market:
         ]
 
 
-def start(market, broker=None, limited=True):
+def start(market, broker=None):
     broker = broker or PaperBroker(market, clock=lambda: market.now)
-    risk = demo_trading_service.get_risk_settings if limited else None
-    return broker, TrendSession(S, market.daily, broker, risk, lambda: market.now)
+    return broker, TrendSession(S, market.daily, broker, lambda: market.now)
 
 
-def test_buys_above_the_average_and_risks_half_a_percent():
+def test_buys_above_the_average_and_risks_two_percent():
     market = Market()
     broker, session = start(market)
     session.step()
@@ -65,7 +63,7 @@ def test_buys_above_the_average_and_risks_half_a_percent():
     market.price = position.stop_loss
     session.step()
     assert position.exit_reason is ExitReason.STOP_LOSS
-    assert D("-50.1") < position.net_pnl < D("-49.9")  # costs included
+    assert D("-200.1") < position.net_pnl < D("-199.9")  # costs included
 
 
 @pytest.mark.parametrize("sunday", [90.0, 100.0])
@@ -153,25 +151,16 @@ def test_an_outage_at_the_exit_is_retried():
 def test_drawdown_limit_blocks_entries():
     market = Market()
     broker, session = start(market)
-    broker.peak_equity = D(11000)
+    broker.peak_equity = D(11700)  # 14.5% below the peak: allowed
+    session.step()
+    assert broker.open_positions
+    broker, session = start(market)
+    broker.peak_equity = D(11800)  # 15.3%
     session.step()
     assert not broker.positions
     broker.reset_drawdown()
     session.step()
     assert broker.open_positions
-
-
-def test_with_the_risk_agent_paused_it_uses_the_whole_account_and_no_limits():
-    market = Market()
-    broker, session = start(market, limited=False)
-    broker.peak_equity = D(20000)  # a 50% drawdown would stop the risk agent
-    session.step()
-    (position,) = broker.positions
-    assert 9999 < position.margin + position.entry_fee <= 10000
-    assert position.stop_loss == position.entry_price * D("0.8")
-    market.price = position.stop_loss
-    session.step()
-    assert D(-2100) < position.net_pnl < D(-2000)  # the stop still works
 
 
 def test_week_starts_on_monday_utc():
@@ -182,15 +171,7 @@ def test_week_starts_on_monday_utc():
     assert week_start(warsaw) == MONDAY
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
-        ["--csv", "x.csv"],
-        ["--leverage", "2"],
-        ["--reset-drawdown"],
-        ["--strategy", "intraday", "--risk-agent", "off"],
-    ],
-)
-def test_options_that_do_not_fit_together_are_refused(extra):
+@pytest.mark.parametrize("extra", [["--csv", "x.csv"], ["--leverage", "2"]])
+def test_intraday_options_are_refused_for_the_trend_strategy(extra):
     with pytest.raises(SystemExit):
         run.main(extra)

@@ -77,15 +77,13 @@ uruchomieniem, ale zasada była wcześniej jednym z siedmiu dodatkowych ustawie�
 |---|---|---|
 | Kupno i trzymanie | 159%, obsunięcie 77% | 194%, obsunięcie 65% |
 | Zasada, całym kapitałem | 454%, obsunięcie 56% | 84%, obsunięcie 41% |
-| **Konto demo, Risk Agent wstrzymany** | **453%, obsunięcie 55%** | **83%, obsunięcie 41%** |
-| Konto demo, Risk Agent włączony | 11%, obsunięcie 4% | 3%, obsunięcie 2% |
+| **Konto demo, limity 2% / 4% / 15%** | **46%, obsunięcie 13%** | **11%, obsunięcie 6%** |
 | Transakcje (zyskowne, zamknięte stopem) | 11 (4, 2) | 12 (4, 1) |
 
 - W nowszym okresie zasada zarobiła mniej niż trzymanie, przy mniejszym obsunięciu. Przewaga nie
   jest potwierdzona.
-- Domyślnie Risk Agent jest na tym koncie wstrzymany, a pozycja zajmuje całe konto. Z limitem
-  0,5% i stopem 20% pozycja to około 2,5% konta, więc konto prawie się nie rusza
-  (`--risk-agent on`).
+- Ryzyko 2% przy stopie 20% daje pozycję wielkości około 10% konta. Dlatego wynik konta jest
+  mniejszy niż wynik zasady. Limity podniesiono z 0,5% / 2% / 8% tylko dla tego konta.
 - „Przypadek” (odsetek losowych przesunięć nie gorszych od zasady): 0,05 do 2022 roku i 0,52
   od 2023 do listopada 2026.
 - Większość transakcji traci. Wynik zależy od kilku długich trendów.
