@@ -95,7 +95,11 @@ def ask(model: str, system: str, message: str) -> str:
     request = urllib.request.Request(
         f"{base}/chat/completions",
         json.dumps(body).encode(),
-        {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "agents/1.0",  # some services refuse Python's default
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=600) as response:

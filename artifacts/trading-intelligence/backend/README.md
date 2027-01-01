@@ -146,6 +146,17 @@ run makes 2 to 10 calls. The full conversation is kept in `research_logs/` (not 
 A good result on past prices is weak evidence here: the models have read about those years. Judge a
 setup by the "since then" column, which starts on the day it was created.
 
+To put the paper account and the agents on one Google Cloud server, open Cloud Shell
+(<https://shell.cloud.google.com>, also in a phone browser) and run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wgswkhctp2-boop/Trading/pattern-research/deploy/google-cloud.sh -o setup.sh && bash setup.sh
+```
+
+It asks before creating a server and asks for the AI key at the end, hidden. The key is saved only
+on the server. There, `agents --ideas 2 --dry-run` runs the pair and `sudo agents-key` changes the
+key. Strategies the agents save stay on the server until someone copies them to GitHub.
+
 ### Real EUR/USD prices from Capital.com (demo account)
 
 1. Open a Capital.com demo account and turn on two-factor authentication.
