@@ -1,0 +1,13 @@
+idea = "When BTC is quiet and one side is crowded, bet against the crowd."
+status = "rejected"
+engine = "btc_squeeze"
+
+[rule]
+squeeze_percentile = 25   # quieter than this share of the last 365 days
+crowd_tail = 20           # funding in the top or bottom 20% of the last 365 days
+hold_days = 7
+open_interest = true      # open interest must be higher than a week earlier
+
+[cost]
+entry = 0.0               # limit order; assumes it always fills
+exit = 0.0014             # fee plus slippage

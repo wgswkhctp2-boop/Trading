@@ -1,0 +1,12 @@
+idea = "Coins that rose over the last four weeks keep rising, and falling ones keep falling."
+status = "watch"
+engine = "multi_coin"
+
+[rule]
+signal = "trend"      # the coin's own return over lookback_days
+lookback_days = 28
+short = true          # false = cash instead of a short position
+coins = 30            # most traded coins, chosen again every Monday
+
+[cost]
+per_side = 0.001      # fee plus slippage

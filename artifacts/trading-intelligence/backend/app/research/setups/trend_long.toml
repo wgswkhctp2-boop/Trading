@@ -1,0 +1,12 @@
+idea = "Trend following without short positions: hold rising coins, otherwise cash."
+status = "rejected"
+engine = "multi_coin"
+
+[rule]
+signal = "trend"
+lookback_days = 28
+short = false
+coins = 30
+
+[cost]
+per_side = 0.001

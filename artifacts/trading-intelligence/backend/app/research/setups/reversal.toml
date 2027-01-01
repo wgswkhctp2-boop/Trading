@@ -1,0 +1,12 @@
+idea = "Last week's losers bounce and last week's winners fall back."
+status = "rejected"
+engine = "multi_coin"
+
+[rule]
+signal = "reversal"   # buy the worst, short the best
+lookback_days = 7
+each_side = 6
+coins = 30
+
+[cost]
+per_side = 0.001

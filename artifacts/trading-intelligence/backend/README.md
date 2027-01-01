@@ -109,6 +109,24 @@ python -m app.research.slow_trend     # slow daily trend rules against buy and h
 Both download BTC/USDT history from Binance's public archive into `data/binance/`. Neither found
 an edge after costs; see `docs/research/2026-12-btc-signals.md` at the repository root.
 
+### Pattern lab: one setup per strategy
+
+```sh
+python -m pip install -e '.[research]'
+python -m app.research.lab list               # every strategy and its status
+python -m app.research.lab run                # test them all on past prices
+python -m app.research.lab run trend_both     # only one
+```
+
+Each strategy is a small file in `app/research/setups/`. To try an idea, copy a file, change it and
+run it. The first run downloads about 48,000 small files from Binance's public archive
+(about 10 minutes). The bar for a PASS rises with every setup added, because trying many ideas makes
+a lucky winner likely. Do not delete failed setups: that would hide how many were tried.
+
+Months after November 2026 appear in the last column as Binance publishes them. The first six setups
+were written without seeing them, so leave those rules unchanged. Nothing here places orders.
+Results: `docs/research/2027-01-pattern-lab.md` at the repository root.
+
 ### Real EUR/USD prices from Capital.com (demo account)
 
 1. Open a Capital.com demo account and turn on two-factor authentication.

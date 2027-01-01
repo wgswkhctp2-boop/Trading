@@ -25,6 +25,11 @@ dev = [
   "pytest>=8.0",
   "httpx>=0.27",
 ]
+# Offline studies across many coins (app/research/lab.py).
+research = [
+  "numpy>=2.0,<3.0",
+  "pandas>=2.2,<4.0",
+]
 ml = [
   "xgboost>=2.1,<4.0",
   "torch>=2.5",

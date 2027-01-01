@@ -1,0 +1,12 @@
+idea = "The strongest coins keep beating the weakest."
+status = "rejected"
+engine = "multi_coin"
+
+[rule]
+signal = "momentum"   # buy the best, short the worst
+lookback_days = 28
+each_side = 6         # coins bought, and coins shorted
+coins = 30
+
+[cost]
+per_side = 0.001

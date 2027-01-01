@@ -1,0 +1,12 @@
+idea = "Coins where longs pay a lot of funding do worse than coins where they pay little."
+status = "rejected"
+engine = "multi_coin"
+
+[rule]
+signal = "funding"    # buy the lowest funding, short the highest
+lookback_days = 7
+each_side = 6
+coins = 30
+
+[cost]
+per_side = 0.001
