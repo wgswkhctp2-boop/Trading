@@ -14,6 +14,7 @@ from app.domain.schemas import AccountState
 from app.paper.models import (
     Bar,
     BrokerConfig,
+    DrawdownReset,
     ExitReason,
     Order,
     OrderStatus,
@@ -40,8 +41,9 @@ class PaperBroker:
         self.positions: list[Position] = []
         self._provider = provider
         self._clock = clock
-        self._quotes: dict[str, Quote] = {}
-        self._peak_equity = self.balance
+        self.last_quotes: dict[str, Quote] = {}
+        self.peak_equity = self.balance  # drawdown is measured from here
+        self.drawdown_resets: list[DrawdownReset] = []
 
     # --- account ---
 
@@ -57,7 +59,10 @@ class PaperBroker:
     def unrealized_pnl(self) -> Decimal:
         """Open P&L at the last known prices, before exit costs."""
         return sum(
-            (p.gross_pnl(_exit_side(p.side, self._quotes[p.symbol])) for p in self.open_positions),
+            (
+                p.gross_pnl(_exit_side(p.side, self.last_quotes[p.symbol]))
+                for p in self.open_positions
+            ),
             Decimal(0),
         )
 
@@ -72,6 +77,26 @@ class PaperBroker:
         reserved = sum((self._reservation(o) for o in self.open_orders), Decimal(0))
         return self.balance - used - reserved + min(Decimal(0), self.unrealized_pnl)
 
+    @property
+    def drawdown_percent(self) -> Decimal:
+        equity = max(self.equity, Decimal("0.01"))
+        return max(Decimal(0), (self.peak_equity - equity) / self.peak_equity * 100)
+
+    def reset_drawdown(self) -> DrawdownReset:
+        """Measure drawdown from today's equity again, and keep a record of it.
+
+        RiskGate stops new trades at the drawdown limit. An account without positions cannot
+        earn its way back, so a person has to decide to go on. Nothing calls this on its own.
+        """
+        if self.open_positions or self.open_orders:
+            raise ValueError("close every position and order first")
+        if self.equity <= 0:
+            raise ValueError("the account is empty")
+        reset = DrawdownReset(self._clock(), self.peak_equity, self.equity)
+        self.drawdown_resets.append(reset)
+        self.peak_equity = self.equity
+        return reset
+
     def get_account_state(self) -> AccountState:
         """AccountSource port: what RiskGate sees. Pending orders count as open positions."""
         # AccountState needs positive equity; a wiped-out account still shows a 100% drawdown.
@@ -84,14 +109,13 @@ class PaperBroker:
         at_risk = sum((self.risk_to_stop(p) for p in self.open_positions), Decimal(0)) + sum(
             (self._order_risk(o) for o in self.open_orders), Decimal(0)
         )
-        drawdown = (self._peak_equity - equity) / self._peak_equity * 100
         return AccountState(
             currency="USD",
             equity=float(equity),
             dayPnlPercent=float(realised / equity * 100),
             openRiskPercent=float(at_risk / equity * 100),
             openPositions=len(self.open_positions) + len(self.open_orders),
-            drawdownPercent=float(max(Decimal(0), drawdown)),
+            drawdownPercent=float(self.drawdown_percent),
         )
 
     def loss_per_unit(self, side: Side, entry: Decimal, stop_loss: Decimal) -> Decimal:
@@ -115,7 +139,7 @@ class PaperBroker:
             raise OrderRejected(f"No price: {error}") from error
         if not self._is_fresh(quote):
             raise OrderRejected(f"The {symbol} price is stale (quote time {quote.time}).")
-        self._quotes[symbol] = quote
+        self.last_quotes[symbol] = quote
         return quote
 
     # --- orders ---
@@ -212,11 +236,11 @@ class PaperBroker:
         for position in self.open_positions:
             if position.symbol == symbol:
                 self._check_exit(position, bar)
-        self._quotes[symbol] = bar.close
+        self.last_quotes[symbol] = bar.close
         for order in self.open_orders:
             if order.symbol == symbol:
                 self._check_limit(order, bar)
-        self._peak_equity = max(self._peak_equity, self.equity)
+        self.peak_equity = max(self.peak_equity, self.equity)
         return True
 
     def _check_limit(self, order: Order, bar: Bar) -> None:

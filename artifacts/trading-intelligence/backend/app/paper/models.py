@@ -118,3 +118,12 @@ class Position:
 
     def gross_pnl(self, exit_price: Decimal) -> Decimal:
         return (exit_price - self.entry_price) * self.quantity * self.side.sign
+
+
+@dataclass(frozen=True)
+class DrawdownReset:
+    """A person allowed trading again after the drawdown limit stopped it."""
+
+    time: datetime
+    old_peak: Decimal
+    equity: Decimal

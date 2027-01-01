@@ -73,7 +73,8 @@ class HardRiskGate:
         if account.drawdownPercent >= settings.maxDrawdownPercent:
             return veto(
                 f"Drawdown {account.drawdownPercent:.2f}% has reached the "
-                f"{settings.maxDrawdownPercent:.2f}% limit; no new trades until recovery."
+                f"{settings.maxDrawdownPercent:.2f}% limit; no new trades until it "
+                "recovers or a person resets it."
             )
 
         daily_limit = min(HARD_DAILY_LOSS_PCT, settings.dailyLossLimitPercent)

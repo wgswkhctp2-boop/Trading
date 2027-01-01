@@ -2,26 +2,31 @@
 
     python -m app.paper.run                       # live BTC/USD prices, stop with Ctrl+C
     python -m app.paper.run --csv data/BTCUSD.csv # replay history
+    python -m app.paper.run --reset-drawdown      # allow trading again after the drawdown limit
 
-The account lives in memory; the summary printed at the end is its only record.
+The live account is kept in a file (--state) and continues after a restart. A replay is not saved.
 """
 
 import argparse
 import csv
 import json
 import logging
-import time
+import signal
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 from app.connectors.gemini import SYMBOLS, GeminiPublicProvider
 from app.data.csv_candles import CsvFormatError, load_csv
 from app.domain.ports import MarketDataUnavailable
+from app.domain.schemas import RiskSettings
 from app.paper.broker import PaperBroker
 from app.paper.models import BrokerConfig
 from app.paper.replay import ReplayProvider
 from app.paper.session import build_paper_pipeline, close_expired
+from app.paper.state import AccountFile, StateError
 from app.services.demo_trading import demo_trading_service
 from app.services.pipeline import TradingPipeline
 
@@ -76,7 +81,7 @@ class LiveSession:
             logger.warning("%s", error)
 
 
-def summary(broker: PaperBroker) -> dict:
+def summary(broker: PaperBroker, max_drawdown: float) -> dict:
     closed = [p for p in broker.positions if p.net_pnl is not None]
     return {
         "balance": round(float(broker.balance), 2),
@@ -85,6 +90,9 @@ def summary(broker: PaperBroker) -> dict:
         "wins": sum(1 for p in closed if p.net_pnl > 0),
         "fees": round(float(sum(p.entry_fee + (p.exit_fee or 0) for p in broker.positions)), 2),
         "open_positions": len(broker.open_positions),
+        "drawdown_percent": round(float(broker.drawdown_percent), 2),
+        "stopped_by_drawdown": broker.drawdown_percent >= max_drawdown,
+        "drawdown_resets": len(broker.drawdown_resets),
         "trade_list": [
             {
                 "side": p.side.value,
@@ -122,6 +130,54 @@ def write_trades(broker: PaperBroker, path: str) -> None:
                 )
 
 
+def reset_drawdown(broker: PaperBroker, account: AccountFile, limit: float) -> None:
+    if broker.drawdown_percent < limit:
+        raise StateError(
+            f"the drawdown is {broker.drawdown_percent:.2f}%, below the {limit:g}% limit; "
+            "there is nothing to reset"
+        )
+    try:
+        reset = broker.reset_drawdown()
+    except ValueError as error:
+        raise StateError(str(error)) from error
+    account.save(broker)
+    logger.info("drawdown is now measured from %.2f (was %.2f)", reset.equity, reset.old_peak)
+
+
+def trade_live(
+    session: LiveSession,
+    broker: PaperBroker,
+    account: AccountFile,
+    poll_seconds: float,
+    risk: Callable[[], RiskSettings],
+) -> None:
+    """Run until Ctrl+C or a stop signal, saving after every trade and once a minute.
+
+    A signal only sets a flag. Stopping in the middle of a step could save half a trade.
+    """
+    stop = threading.Event()
+    handlers = {s: signal.signal(s, lambda *_: stop.set()) for s in (signal.SIGINT, signal.SIGTERM)}
+    logger.info("paper trading %s; account: %s", session.symbol, account.path)
+    logger.info("Ctrl+C stops, saves and prints the summary")
+    halted = False
+    try:
+        while not stop.is_set():
+            session.step()
+            account.save_if_needed(broker)
+            was_halted, halted = halted, broker.drawdown_percent >= risk().maxDrawdownPercent
+            if halted and not was_halted:
+                logger.warning(
+                    "drawdown %.2f%%: no new trades. To go on, stop the program and run it "
+                    "once with --reset-drawdown",
+                    broker.drawdown_percent,
+                )
+            stop.wait(poll_seconds)
+        account.save(broker)
+    finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+
+
 def _decimal(text: str) -> Decimal:
     try:
         value = Decimal(text)
@@ -143,6 +199,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--slippage", type=_decimal, default=BrokerConfig.slippage_rate)
     parser.add_argument("--leverage", type=_decimal, default=Decimal(1))
     parser.add_argument("--poll-seconds", type=float, default=5.0)
+    parser.add_argument(
+        "--state", type=Path, help="live account file (default: data/paper/SYMBOL.json)"
+    )
+    parser.add_argument(
+        "--reset-drawdown",
+        action="store_true",
+        help="after the drawdown limit: measure it from today's equity again, then exit",
+    )
     parser.add_argument("--trades-out", help="write closed trades to this CSV file")
     args = parser.parse_args(argv)
     try:
@@ -153,6 +217,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(f"--leverage must be between 1 and {config.max_leverage}")
     if args.poll_seconds <= 0:
         parser.error("--poll-seconds must be positive")
+    if args.csv and (args.state or args.reset_drawdown):
+        parser.error("--state and --reset-drawdown are for the live account, not for --csv")
     risk = demo_trading_service.get_risk_settings
 
     if args.csv:
@@ -178,19 +244,21 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"live prices exist only for: {', '.join(SYMBOLS)}")
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
         live = GeminiPublicProvider()
-        broker = PaperBroker(live, config)
-        pipeline = build_paper_pipeline(live, broker, risk, leverage=args.leverage)
-        session = LiveSession(args.symbol, live, broker, pipeline)
-        logger.info("paper trading %s; Ctrl+C stops and prints the summary", args.symbol)
+        path = args.state or Path("data/paper") / f"{args.symbol}.json"
         try:
-            while True:
-                session.step()
-                time.sleep(args.poll_seconds)
-        except KeyboardInterrupt:
-            pass
+            with AccountFile(path, args.symbol) as account:
+                broker = account.open(live, config)
+                if args.reset_drawdown:
+                    reset_drawdown(broker, account, risk().maxDrawdownPercent)
+                else:
+                    pipeline = build_paper_pipeline(live, broker, risk, leverage=args.leverage)
+                    session = LiveSession(args.symbol, live, broker, pipeline)
+                    trade_live(session, broker, account, args.poll_seconds, risk)
+        except (StateError, OSError) as error:
+            parser.error(str(error))
     if args.trades_out:
         write_trades(broker, args.trades_out)
-    print(json.dumps(summary(broker), indent=2))
+    print(json.dumps(summary(broker, risk().maxDrawdownPercent), indent=2))
 
 
 if __name__ == "__main__":

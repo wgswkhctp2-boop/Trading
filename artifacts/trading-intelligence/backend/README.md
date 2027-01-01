@@ -144,8 +144,15 @@ the web app do not use it.
   The computer's clock must be right to within a few seconds.
 - If a bar touches both the stop and the target, the stop counts.
 - Exits are checked every 5 seconds while the script runs (`--poll-seconds`).
-- Not modelled: funding and borrowing costs, order book depth, partial fills. The account is in
-  memory and ends with the script.
+- Not modelled: funding and borrowing costs, order book depth, partial fills.
+- The live account is saved in `data/paper/BTCUSD.json` (`--state` for another file) after every
+  trade, once a minute and on exit, and continues from there. Stops touched while the program was
+  off are not seen; it warns about that and checks them from the current price on. A damaged file
+  is refused, never replaced. To start over, move the file away. Replays are not saved.
+- At the drawdown limit (8% below the highest equity) new trades stop. An account without open
+  positions cannot recover by itself, so a person has to allow trading again: stop the program
+  and run it once with `--reset-drawdown`. That measures the drawdown from today's equity and
+  records the reset in the account file. Do not put this option in an automatic start command.
 - `PaperBroker.submit_order` also supports limit orders; the strategy itself uses market orders.
 - For fx files use `--calendar fx` and set `--spread` and `--fee` to your broker's values.
   Live EUR/USD needs a `QuoteProvider` for Capital.com, which does not exist yet.
