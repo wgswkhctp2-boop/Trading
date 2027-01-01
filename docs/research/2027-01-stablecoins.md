@@ -72,3 +72,16 @@ zostały już raz użyte, więc pytania 2–4 mogą zasadę osłabić, ale nie m
    poprzednich i z następnych 30 dni.
 
 **Werdykt:** zasada zostaje kandydatem do konta demo tylko, gdy spełni kryteria 1, 2 i 3.
+
+# Dane po 23 maja 2026: zasady spisane przed uruchomieniem
+
+- Ta sama zasada 30 dni > 1%, decyzja w poniedziałek, ten sam koszt, BTC/USDT z Binance.
+- **Podaż z DefiLlama**, bo archiwum Coin Metrics kończy się 23 maja. DefiLlama datuje ten sam stan
+  o dzień później (sprawdzone na wspólnych latach), więc poniedziałkowa decyzja używa wartości
+  z datą niedzielną. W latach 2019–2026 oba źródła dawały ten sam sygnał w 86–92% tygodni.
+- **Okres:** od poniedziałku 25 maja do 30 grudnia 2026.
+- **Kryterium:** zysk wyższy i obsunięcie mniejsze niż przy trzymaniu. Spełnienie **nie jest
+  dowodem**: to około 7 miesięcy i jeden epizod. Niespełnienie osłabia zasadę.
+- **To nie jest w pełni ślepy test:** z wcześniejszego badania wiadomo, że BTC w tym czasie spadł, a
+  przy porównaniu źródeł widać już było, że sygnał był przeważnie wyłączony.
+- **Informacyjnie:** pierwotny test 2019–2026-05 powtórzony na podaży z DefiLlama.
