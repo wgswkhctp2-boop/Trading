@@ -47,9 +47,9 @@ class Market:
         ]
 
 
-def start(market, broker=None):
+def start(market, broker=None, limited=True):
     broker = broker or PaperBroker(market, clock=lambda: market.now)
-    risk = demo_trading_service.get_risk_settings
+    risk = demo_trading_service.get_risk_settings if limited else None
     return broker, TrendSession(S, market.daily, broker, risk, lambda: market.now)
 
 
@@ -161,6 +161,19 @@ def test_drawdown_limit_blocks_entries():
     assert broker.open_positions
 
 
+def test_with_the_risk_agent_paused_it_uses_the_whole_account_and_no_limits():
+    market = Market()
+    broker, session = start(market, limited=False)
+    broker.peak_equity = D(20000)  # a 50% drawdown would stop the risk agent
+    session.step()
+    (position,) = broker.positions
+    assert 9999 < position.margin + position.entry_fee <= 10000
+    assert position.stop_loss == position.entry_price * D("0.8")
+    market.price = position.stop_loss
+    session.step()
+    assert D(-2100) < position.net_pnl < D(-2000)  # the stop still works
+
+
 def test_week_starts_on_monday_utc():
     sunday_night = datetime(2024, 1, 7, 23, 59, tzinfo=UTC)
     assert week_start(sunday_night) == MONDAY
@@ -169,7 +182,15 @@ def test_week_starts_on_monday_utc():
     assert week_start(warsaw) == MONDAY
 
 
-@pytest.mark.parametrize("extra", [["--csv", "x.csv"], ["--leverage", "2"]])
-def test_intraday_options_are_refused_for_the_trend_strategy(extra):
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--csv", "x.csv"],
+        ["--leverage", "2"],
+        ["--reset-drawdown"],
+        ["--strategy", "intraday", "--risk-agent", "off"],
+    ],
+)
+def test_options_that_do_not_fit_together_are_refused(extra):
     with pytest.raises(SystemExit):
         run.main(extra)

@@ -3,7 +3,7 @@
     python -m app.research.trend_replay
 
 Runs app/paper/trend.py day by day, so sizes, costs, the stop and the risk limits are those of
-the live paper account. "Per trade" figures compound each trade as if it used all the money.
+the live paper account.
 """
 
 from datetime import UTC, date, datetime
@@ -25,56 +25,58 @@ PERIODS = {
 }
 
 
-def replay(candles: list[MarketCandle], start: datetime, end: datetime) -> PaperBroker:
-    """Trade from ``start`` to ``end``; what is still open then is closed at that price."""
+def replay(
+    candles: list[MarketCandle], start: datetime, end: datetime, limited: bool
+) -> tuple[PaperBroker, float]:
+    """The account after trading from ``start`` to ``end``, and its largest drawdown in percent.
+
+    What is still open at the end is closed at that price.
+    """
     provider = ReplayProvider("BTCUSD", candles, Decimal(0), DAY)
     broker = PaperBroker(provider, clock=provider.now)
     session = TrendSession(
         "BTCUSD",
         lambda count: provider.get_candles("BTCUSD", count),
         broker,
-        demo_trading_service.get_risk_settings,
+        demo_trading_service.get_risk_settings if limited else None,
         provider.now,
     )
-    while provider.advance() and provider.now() <= end:
+    drawdown = Decimal(0)
+    while provider.advance():
         if provider.now() < start:
             continue
         broker.process_bar("BTCUSD", provider.current_bar("BTCUSD"))
         if provider.now() < end:
             session.decide()
+        drawdown = max(drawdown, broker.drawdown_percent)
     for position in broker.open_positions:
         broker.close_position(position.id)
-    return broker
-
-
-def compounded(broker: PaperBroker) -> float:
-    total = 1.0
-    for p in broker.positions:
-        if p.net_pnl is not None:
-            total *= 1 + float(p.net_pnl / (p.entry_price * p.quantity))
-    return (total - 1) * 100
+    return broker, float(max(drawdown, broker.drawdown_percent))
 
 
 def main() -> None:
     candles = load("1d", FIRST, date(2026, 11, 30)) + load_days(date(2026, 12, 1), LAST)
     rule = positions(candles, above_average(AVERAGE_DAYS))
     for period, (start, end) in PERIODS.items():
-        known = [c for c in candles if c.timestamp < end]
-        broker = replay(known, start, end)
         index = [i for i, c in enumerate(candles) if start <= c.timestamp <= end]
         opens = [candles[i].open for i in index]
-        hold = simulate(opens, [1] * (len(index) - 1))
-        bare = simulate(opens, [rule[i] for i in index[:-1]])
-        stops = sum(p.exit_reason is ExitReason.STOP_LOSS for p in broker.positions)
-        wins = sum(p.net_pnl > 0 for p in broker.positions if p.net_pnl is not None)
         print(f"\n{period}")
-        for name, r in (("buy and hold", hold), ("rule without the stop", bare)):
-            print(f"  {name + ':':23}{r.total_pct:5.0f}%, drawdown {r.max_drawdown_pct:.0f}%")
-        print(f"  per trade, with stop:  {compounded(broker):5.0f}%")
-        print(
-            f"  paper account: {float(broker.equity) - 10_000:+.0f} USD on 10,000, "
-            f"{len(broker.positions)} trades, {wins} won, {stops} stopped"
-        )
+        for name, held in (
+            ("buy and hold", [1] * (len(index) - 1)),
+            ("rule without the stop", [rule[i] for i in index[:-1]]),
+        ):
+            r = simulate(opens, held)
+            print(f"  {name:32}{r.total_pct:6.1f}%, drawdown {r.max_drawdown_pct:4.1f}%")
+        known = [c for c in candles if c.timestamp < end]
+        for name, limited in (("risk agent paused", False), ("risk agent on", True)):
+            broker, drawdown = replay(known, start, end, limited)
+            done = [p for p in broker.positions if p.net_pnl is not None]
+            print(
+                f"  {'paper account, ' + name:32}{float(broker.equity) / 100 - 100:6.1f}%, "
+                f"drawdown {drawdown:4.1f}%, {len(done)} trades, "
+                f"{sum(p.net_pnl > 0 for p in done)} won, "
+                f"{sum(p.exit_reason is ExitReason.STOP_LOSS for p in done)} stopped"
+            )
 
 
 if __name__ == "__main__":

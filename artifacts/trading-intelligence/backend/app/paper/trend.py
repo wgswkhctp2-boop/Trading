@@ -3,7 +3,11 @@
 Once a week the Sunday close (UTC) is compared with the average of the last 100 daily closes.
 Above it the account holds a long position until a later Sunday closes below; otherwise it
 holds cash. It never goes short. This is the "above 100-day average" rule of
-app/research/slow_trend.py plus a stop, which the 0.5% risk limit needs to set the size.
+app/research/slow_trend.py plus a stop.
+
+With the risk agent on, RiskGate sizes the position (0.5% at risk, about 2.5% of the account)
+and can refuse it. With the agent paused, a position uses the whole account and no risk limit
+applies. That is only for this simulated account; RiskGate itself is unchanged.
 """
 
 import logging
@@ -54,7 +58,7 @@ class TrendSession:
         symbol: str,
         daily_candles: Callable[[int], list[MarketCandle]],
         broker: PaperBroker,
-        risk_settings: Callable[[], RiskSettings],
+        risk_settings: Callable[[], RiskSettings] | None,  # None: the risk agent is paused
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.symbol = symbol
@@ -106,6 +110,24 @@ class TrendSession:
         )
 
     def _enter(self, monday: datetime) -> None:
+        risk_amount = None
+        if self._risk_settings is not None:
+            risk_amount = self._approved_risk(monday, self._risk_settings())
+            if risk_amount is None:
+                return
+        quote = self._broker.fresh_quote(self.symbol)
+        entry = self._broker.entry_price(Side.BUY, quote)
+        stop = entry * (1 - STOP_DISTANCE)
+        if risk_amount is None:
+            quantity = self._broker.available_balance / (entry * (1 + self._broker.config.fee_rate))
+        else:
+            quantity = risk_amount / self._broker.loss_per_unit(Side.BUY, entry, stop)
+        quantity = quantity.quantize(self._broker.config.min_quantity, rounding=ROUND_DOWN)
+        self._broker.submit_order(self.symbol, Side.BUY, quantity, stop, quote=quote)
+        self._note(f"simulated buy of {quantity} at {entry:.2f}, stop {stop:.2f}")
+
+    def _approved_risk(self, monday: datetime, settings: RiskSettings) -> Decimal | None:
+        """The amount RiskGate lets this trade lose, or None if it refuses the trade."""
         decision = Decision(
             cycleId=f"trend-{monday:%Y-%m-%d}",
             symbol=self.symbol,
@@ -116,20 +138,12 @@ class TrendSession:
             requiresCritic=False,
         )
         verdict = self._gate.check(
-            decision, NORMAL_VOLATILITY, self._broker.get_account_state(), self._risk_settings()
+            decision, NORMAL_VOLATILITY, self._broker.get_account_state(), settings
         )
         if not verdict.approved:
             self._note(f"not opened: {verdict.vetoReason}")
-            return
-        quote = self._broker.fresh_quote(self.symbol)
-        entry = self._broker.entry_price(Side.BUY, quote)
-        stop = entry * (1 - STOP_DISTANCE)
-        per_unit = self._broker.loss_per_unit(Side.BUY, entry, stop)
-        quantity = (Decimal(str(verdict.finalRiskAmount)) / per_unit).quantize(
-            self._broker.config.min_quantity, rounding=ROUND_DOWN
-        )
-        self._broker.submit_order(self.symbol, Side.BUY, quantity, stop, quote=quote)
-        self._note(f"simulated buy of {quantity} at {entry:.2f}, stop {stop:.2f}")
+            return None
+        return Decimal(str(verdict.finalRiskAmount))
 
     def _note(self, text: str) -> None:
         """Log a message once, not on every pass."""
