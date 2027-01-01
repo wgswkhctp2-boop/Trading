@@ -1,4 +1,4 @@
-"""BTC/USDT candles from Binance's public archive (offline research only).
+"""BTC/USDT candles and funding rates from Binance's public archive (offline research only).
 
 Monthly files are kept in data/binance/, which is not committed. Each download is checked
 against the SHA-256 the archive publishes. BTC/USDT stands in for BTC/USD: Gemini's public API
@@ -16,8 +16,7 @@ from pathlib import Path
 
 from app.domain.schemas import MarketCandle
 
-# The S3 bucket behind https://data.binance.vision
-ARCHIVE = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
+ARCHIVE = "https://data.binance.vision"
 CACHE = Path("data/binance")
 SYMBOL = "BTCUSDT"
 
@@ -33,12 +32,11 @@ def _get(url: str) -> bytes:
         return response.read()
 
 
-def _month_file(interval: str, month: str) -> bytes:
-    name = f"{SYMBOL}-{interval}-{month}.zip"
+def _month_file(folder: str, name: str) -> bytes:
     path = CACHE / name
     if path.exists():
         return path.read_bytes()
-    url = f"{ARCHIVE}/data/spot/monthly/klines/{SYMBOL}/{interval}/{name}"
+    url = f"{ARCHIVE}/data/{folder}/{name}"
     body, checksum = _get(url), _get(url + ".CHECKSUM").decode().split()[0]
     if hashlib.sha256(body).hexdigest() != checksum:
         raise RuntimeError(f"{name}: checksum mismatch")
@@ -67,7 +65,31 @@ def parse(archive: bytes) -> list[MarketCandle]:
 
 def load(interval: str, first: date, last: date) -> list[MarketCandle]:
     """All candles from the month of ``first`` to the month of ``last``, oldest first."""
+    folder = f"spot/monthly/klines/{SYMBOL}/{interval}"
     with ThreadPoolExecutor(6) as pool:
-        files = pool.map(lambda m: _month_file(interval, m), months(first, last))
+        files = pool.map(
+            lambda m: _month_file(folder, f"{SYMBOL}-{interval}-{m}.zip"), months(first, last)
+        )
         by_ts = {c.timestamp: c for body in files for c in parse(body)}
     return [by_ts[ts] for ts in sorted(by_ts)]
+
+
+def parse_funding(archive: bytes) -> list[tuple[datetime, float]]:
+    """(settlement time, rate) pairs; 0.0001 means longs paid shorts 0.01%."""
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        rows = csv.reader(io.StringIO(z.read(z.namelist()[0]).decode()))
+        return [
+            (datetime.fromtimestamp(int(row[0]) / 1e3, UTC), float(row[2]))
+            for row in rows
+            if row[0].isdigit()
+        ]
+
+
+def load_funding(first: date, last: date) -> list[tuple[datetime, float]]:
+    """Perpetual futures funding, oldest first. The archive starts in January 2020."""
+    folder = f"futures/um/monthly/fundingRate/{SYMBOL}"
+    with ThreadPoolExecutor(6) as pool:
+        files = pool.map(
+            lambda m: _month_file(folder, f"{SYMBOL}-fundingRate-{m}.zip"), months(first, last)
+        )
+        return sorted({row for body in files for row in parse_funding(body)})
