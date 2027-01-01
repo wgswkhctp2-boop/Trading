@@ -11,7 +11,7 @@ import io
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from app.domain.schemas import MarketCandle
@@ -32,7 +32,7 @@ def _get(url: str) -> bytes:
         return response.read()
 
 
-def _month_file(folder: str, name: str) -> bytes:
+def _file(folder: str, name: str) -> bytes:
     path = CACHE / name
     if path.exists():
         return path.read_bytes()
@@ -63,15 +63,23 @@ def parse(archive: bytes) -> list[MarketCandle]:
     return out
 
 
-def load(interval: str, first: date, last: date) -> list[MarketCandle]:
+def load(interval: str, first: date, last: date, symbol: str = SYMBOL) -> list[MarketCandle]:
     """All candles from the month of ``first`` to the month of ``last``, oldest first."""
-    folder = f"spot/monthly/klines/{SYMBOL}/{interval}"
+    folder = f"spot/monthly/klines/{symbol}/{interval}"
     with ThreadPoolExecutor(6) as pool:
         files = pool.map(
-            lambda m: _month_file(folder, f"{SYMBOL}-{interval}-{m}.zip"), months(first, last)
+            lambda m: _file(folder, f"{symbol}-{interval}-{m}.zip"), months(first, last)
         )
         by_ts = {c.timestamp: c for body in files for c in parse(body)}
     return [by_ts[ts] for ts in sorted(by_ts)]
+
+
+def load_days(first: date, last: date, symbol: str = SYMBOL) -> list[MarketCandle]:
+    """Daily candles from the daily files, which appear sooner than the monthly ones."""
+    folder = f"spot/daily/klines/{symbol}/1d"
+    names = [f"{symbol}-1d-{first + timedelta(days=i)}.zip" for i in range((last - first).days + 1)]
+    with ThreadPoolExecutor(6) as pool:
+        return [c for body in pool.map(lambda n: _file(folder, n), names) for c in parse(body)]
 
 
 def parse_funding(archive: bytes) -> list[tuple[datetime, float]]:
@@ -90,6 +98,6 @@ def load_funding(first: date, last: date) -> list[tuple[datetime, float]]:
     folder = f"futures/um/monthly/fundingRate/{SYMBOL}"
     with ThreadPoolExecutor(6) as pool:
         files = pool.map(
-            lambda m: _month_file(folder, f"{SYMBOL}-fundingRate-{m}.zip"), months(first, last)
+            lambda m: _file(folder, f"{SYMBOL}-fundingRate-{m}.zip"), months(first, last)
         )
         return sorted({row for body in files for row in parse_funding(body)})
