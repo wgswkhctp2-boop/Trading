@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from app.research import stablecoin_later
 from app.research import stablecoin_study as study
 
 # 2024-01-01 is a Monday.
@@ -51,3 +52,11 @@ def test_weekly_returns_are_split_by_signal():
     held = [1] * 7 + [0] * 8
     on, off = study.weekly_returns(opens, DAYS, held, range(15))
     assert on == [pytest.approx(10)] and off == [pytest.approx(-10)]
+
+
+def test_llama_rows_keep_their_utc_date():
+    body = (
+        b'[{"date":"1704067200","totalCirculating":{"peggedUSD":5.5}},'
+        b'{"date":"1704153600","totalCirculating":{}}]'
+    )
+    assert stablecoin_later.parse_llama(body) == {date(2024, 1, 1): 5.5}

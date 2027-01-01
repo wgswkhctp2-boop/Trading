@@ -55,13 +55,17 @@ def load_supply(coin: str) -> dict[date, float]:
 
 
 def positions(
-    days: Sequence[date], supply: Sequence[float], window: int = WINDOW, percent: float = THRESHOLD
+    days: Sequence[date],
+    supply: Sequence[float],
+    window: int = WINDOW,
+    percent: float = THRESHOLD,
+    lag: int = LAG,
 ) -> list[int]:
     """1 = long from this day's open to the next. Changes only on Mondays."""
     out, held = [0] * len(days), 0
-    for i in range(window + LAG, len(days)):
+    for i in range(window + lag, len(days)):
         if days[i].weekday() == MONDAY:
-            growth = (supply[i - LAG] / supply[i - LAG - window] - 1) * 100
+            growth = (supply[i - lag] / supply[i - lag - window] - 1) * 100
             held = int(growth > percent)
         out[i] = held
     return out
