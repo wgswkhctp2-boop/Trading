@@ -26,11 +26,19 @@ from app.research.binance_history import SYMBOL, _file
 
 SETUPS = Path(__file__).parent / "setups"
 FROZEN = date(2026, 11, 30)
-SIGNALS = ("trend", "momentum", "reversal", "funding")
+SIGNALS = ("trend", "momentum", "reversal", "funding", "blend")
+# Building blocks for the "blend" signal. Each is measured per coin over `days` and ranked.
+FEATURES = {
+    "return": "price change over the period",
+    "volatility": "how much the price jumps from day to day",
+    "volume_change": "average dollar volume against the twice as long period before",
+    "funding": "funding paid by long positions, summed over the period",
+    "near_high": "last price as a share of the period's highest close",
+}
 KEYS = {
     "multi_coin": (
-        {"signal", "lookback_days", "coins"},
-        {"short", "each_side"},
+        {"signal", "coins"},
+        set(),
         {"per_side"},
     ),
     "btc_squeeze": (
@@ -43,18 +51,68 @@ KEYS = {
 
 def check(name: str, s: dict) -> dict:
     """Refuse unknown or missing keys: a typo must not quietly test something else."""
-    if set(s) != {"idea", "status", "engine", "rule", "cost"} or s["engine"] not in KEYS:
+    top = {"idea", "status", "engine", "rule", "cost"}
+    if set(s) - {"created"} != top or s["engine"] not in KEYS:
         raise ValueError(f"{name}: needs idea, status, engine ({', '.join(KEYS)}), rule and cost")
     needed, optional, cost = KEYS[s["engine"]]
     if s["engine"] == "multi_coin":
         if s["rule"].get("signal") not in SIGNALS:
             raise ValueError(f"{name}: signal must be one of {', '.join(SIGNALS)}")
-        needed = needed | ({"short"} if s["rule"]["signal"] == "trend" else {"each_side"})
+        extra = {"trend": {"lookback_days", "short"}, "blend": {"parts", "each_side"}}
+        needed = needed | extra.get(s["rule"]["signal"], {"lookback_days", "each_side"})
     wrong = (set(s["rule"]) - needed - optional) | (needed - set(s["rule"]))
     wrong |= set(s["cost"]) ^ cost
     if wrong:
         raise ValueError(f"{name}: unknown or missing {', '.join(sorted(wrong))}")
+    if s["engine"] == "multi_coin":
+        check_values(name, s["rule"])
     return s
+
+
+def whole(x: object, low: int, high: int) -> bool:
+    return type(x) is int and low <= x <= high
+
+
+def check_values(name: str, rule: dict) -> None:
+    ok = whole(rule["coins"], 10, 50)
+    if rule["signal"] != "blend":
+        ok = ok and whole(rule["lookback_days"], 1, 180)
+    if rule["signal"] == "trend":
+        ok = ok and type(rule["short"]) is bool
+    else:
+        ok = ok and whole(rule["each_side"], 2, rule["coins"] // 3)
+    if rule["signal"] == "blend":
+        parts = rule["parts"]
+        ok = ok and isinstance(parts, list) and 1 <= len(parts) <= 3
+        for p in parts if ok else []:
+            ok = ok and isinstance(p, dict) and set(p) == {"feature", "days", "weight"}
+            ok = ok and p["feature"] in FEATURES and type(p["weight"]) in (int, float)
+            ok = ok and whole(p["days"], 5 if p["feature"] == "volatility" else 1, 180)
+            ok = ok and 0 < abs(p["weight"]) <= 1
+    if not ok:
+        raise ValueError(f"{name}: a value is out of range")
+
+
+def feature(kind: str, n: int, close, volume, funding) -> pd.Series:
+    """One building block per coin, from history up to and including the last row."""
+    if kind == "return":
+        return close.iloc[-1] / close.iloc[-1 - n] - 1
+    if kind == "volatility":
+        return np.log(close.iloc[-n - 1 :]).diff().std()
+    if kind == "volume_change":
+        return volume.iloc[-n:].mean() / volume.iloc[-3 * n : -n].mean()
+    if kind == "funding":
+        return funding.iloc[-n:].sum(min_count=n)
+    return close.iloc[-1] / close.iloc[-n:].max()
+
+
+def blend(rule: dict, close, volume, funding) -> pd.Series:
+    """Weighted sum of ranks; a positive weight buys coins where the feature is high."""
+    score = 0.0
+    for p in rule["parts"]:
+        value = feature(p["feature"], p["days"], close, volume, funding)
+        score = score + p["weight"] * value.rank(pct=True)
+    return score
 
 
 def setups() -> dict[str, dict]:
@@ -66,6 +124,11 @@ def setups() -> dict[str, dict]:
 
 def target(rule: dict, close, volume, funding) -> pd.Series:
     """Weights for one multi-coin setup from history up to and including the last row."""
+    if rule["signal"] == "blend":
+        need = max(p["days"] * (3 if p["feature"] == "volume_change" else 1) for p in rule["parts"])
+        coins = multi.universe(close, volume, rule["coins"], max(60, need + 1))
+        score = blend(rule, close[coins], volume[coins], funding.reindex(columns=coins))
+        return multi.equal_sides(score, rule["each_side"])
     n = rule["lookback_days"]
     coins = multi.universe(close, volume, rule["coins"], max(60, n + 1))
     c = close[coins]
@@ -127,7 +190,9 @@ def run_multi(chosen: dict[str, dict], last: date) -> dict[str, dict]:
         parts = [
             describe(net[(net.index >= a) & (net.index < b)]) for a, b in multi.PERIODS.values()
         ]
-        fresh = describe(net[~seen]) if (~seen).any() else None
+        # A later idea may already know later prices, so its fresh weeks start when it was written.
+        new = net[net.index >= pd.Timestamp(max(FROZEN, s.get("created", FROZEN)))]
+        fresh = describe(new) if len(new) else None
         luck = multi.alpha(net[seen], market[seen])[1]
         results[name] = {"parts": parts, "fresh": fresh, "luck": luck}
     return results
@@ -184,7 +249,7 @@ def main() -> None:
         results |= {k: run_squeeze(s, days, x) for k, s in single.items()}
 
     limit = 0.05 / len(known)
-    fresh = "no trades" if last > FROZEN else "no data yet"
+    fresh = "none yet"
     print(
         f"\n{'setup':15}{'2021-2023':>20}{'2024-2026-11':>20}{'luck':>7}  verdict      since then"
     )

@@ -127,6 +127,25 @@ Months after November 2026 appear in the last column as Binance publishes them. 
 were written without seeing them, so leave those rules unchanged. Nothing here places orders.
 Results: `docs/research/2027-01-pattern-lab.md` at the repository root.
 
+### Agent pair: a Builder and a Reviewer
+
+```sh
+python -m app.research.agent_pair --ideas 2 --dry-run   # design and review only
+python -m app.research.agent_pair --ideas 2             # also test and save
+```
+
+The Builder proposes new signals and strategies from the blocks in `lab.py` (return, volatility,
+volume change, funding, distance from the high). The Reviewer approves, rejects or asks once for a
+change, without seeing any result. Code then tests what was approved, fixes the cost, sets the
+status and saves every tested setup, also the failures. The agents return data, never code.
+
+Set `LLM_API_KEY` in a local `.env`. `LLM_BASE_URL`, `BUILDER_MODEL` and `REVIEWER_MODEL` choose the
+service and models; the service must offer an OpenAI-compatible `/chat/completions` address. One
+run makes 2 to 10 calls. The full conversation is kept in `research_logs/` (not committed).
+
+A good result on past prices is weak evidence here: the models have read about those years. Judge a
+setup by the "since then" column, which starts on the day it was created.
+
 ### Real EUR/USD prices from Capital.com (demo account)
 
 1. Open a Capital.com demo account and turn on two-factor authentication.

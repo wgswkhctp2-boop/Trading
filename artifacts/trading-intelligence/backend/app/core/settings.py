@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     critic_model: str = Field(default="claude-haiku-5-5", validation_alias="CRITIC_MODEL")
     debate_model: str = Field(default="claude-opus-5-5", validation_alias="DEBATE_MODEL")
 
+    # The offline strategy pair (research/agent_pair.py). Any service with an OpenAI-compatible
+    # /chat/completions address works; model names are the ones that service uses.
+    llm_base_url: str = Field(
+        default="https://api.anthropic.com/v1", validation_alias="LLM_BASE_URL"
+    )
+    llm_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="LLM_API_KEY")
+    builder_model: str = Field(default="claude-opus-5-5", validation_alias="BUILDER_MODEL")
+    reviewer_model: str = Field(default="claude-opus-5-5", validation_alias="REVIEWER_MODEL")
+
     # "capital": EURUSD pipeline cycles read real prices from a Capital.com demo account.
     # Every other symbol stays simulated.
     market_data_source: Literal["demo", "capital"] = Field(
