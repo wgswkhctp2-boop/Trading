@@ -1,4 +1,5 @@
-"""The weekly 100-day trend strategy on the paper account. 2024-01-01 is a Monday."""
+"""The daily signal vote on the paper account. Votes are set by hand here; the signals
+themselves are tested in test_daily_consensus.py."""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
@@ -8,23 +9,20 @@ import pytest
 from app.domain.ports import MarketDataUnavailable
 from app.domain.quotes import Quote
 from app.domain.schemas import MarketCandle
-from app.paper import run
+from app.paper import daily, run
 from app.paper.broker import PaperBroker
+from app.paper.daily import DailySession, closed_history
 from app.paper.models import ExitReason, Side
-from app.paper.trend import TrendSession, sunday_trend, week_start
 
 S = "BTCUSD"
-MONDAY = datetime(2024, 1, 1, tzinfo=UTC)
 DAY = timedelta(days=1)
+DAY1 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class Market:
-    """A price, a clock and daily closes; a missing day is 100."""
-
-    def __init__(self, sunday=110.0):
-        self.now = MONDAY + timedelta(minutes=1)
+    def __init__(self):
+        self.now = DAY1 + timedelta(minutes=1)
         self.price = 110
-        self.closes = {MONDAY - DAY: sunday}
         self.missing = set()
         self.down = False
         self.requests = 0
@@ -34,24 +32,37 @@ class Market:
             raise MarketDataUnavailable("down")
         return Quote(symbol, D(self.price), D(self.price), D(self.price), self.now)
 
-    def daily(self, count):
+    def candles(self, count):
         self.requests += 1
         midnight = self.now.replace(hour=0, minute=0, second=0)
         days = [midnight - DAY * i for i in range(count, 0, -1)]
         return [
-            MarketCandle(timestamp=t, open=c, high=c, low=c, close=c)
+            MarketCandle(timestamp=t, open=100, high=100, low=100, close=100)
             for t in days
             if t not in self.missing
-            for c in [self.closes.get(t, 100.0)]
         ]
+
+
+@pytest.fixture
+def vote(monkeypatch):
+    def set_votes(count):
+        monkeypatch.setattr(daily, "votes", lambda _: {f"s{i}": i < count for i in range(4)})
+
+    set_votes(3)
+    return set_votes
 
 
 def start(market, broker=None):
     broker = broker or PaperBroker(market, clock=lambda: market.now)
-    return broker, TrendSession(S, market.daily, broker, lambda: market.now)
+    return broker, DailySession(S, market.candles, broker, lambda: market.now)
 
 
-def test_buys_above_the_average_and_risks_two_percent():
+def next_day(market, session):
+    market.now += DAY
+    session.step()
+
+
+def test_buys_when_three_agree_and_risks_two_percent(vote):
     market = Market()
     broker, session = start(market)
     session.step()
@@ -59,67 +70,78 @@ def test_buys_above_the_average_and_risks_two_percent():
     (position,) = broker.positions
     assert position.side is Side.BUY and position.take_profit is None and position.leverage == 1
     assert position.stop_loss == position.entry_price * D("0.8")
-    assert market.requests == 1  # one download a week is enough
+    assert market.requests == 1  # one download a day is enough
     market.price = position.stop_loss
     session.step()
     assert position.exit_reason is ExitReason.STOP_LOSS
     assert D("-200.1") < position.net_pnl < D("-199.9")  # costs included
 
 
-@pytest.mark.parametrize("sunday", [90.0, 100.0])
-def test_stays_in_cash_at_or_below_the_average_and_never_goes_short(sunday):
-    broker, session = start(Market(sunday))
+def test_opens_on_any_day_not_only_once_a_week(vote):
+    market = Market()
+    vote(2)
+    broker, session = start(market)
     session.step()
+    for _ in range(2):
+        next_day(market, session)
     assert not broker.positions
-
-
-def test_only_a_sunday_close_can_end_the_position():
-    market = Market()
-    broker, session = start(market)
-    session.step()
-    market.price = 95
-    for day in range(6):
-        market.now = MONDAY + DAY * day + timedelta(hours=12)
-        session.step()
+    vote(3)
+    next_day(market, session)
     assert broker.open_positions
-    market.closes[MONDAY + DAY * 6] = 95.0
-    market.now = MONDAY + DAY * 7 + timedelta(seconds=5)
-    session.step()
-    assert broker.positions[0].exit_reason is ExitReason.SIGNAL
-    session.step()
-    assert len(broker.positions) == 1
 
 
-def test_after_a_stop_it_waits_for_the_next_sunday():
+def test_two_votes_keep_the_position_and_one_closes_it(vote):
     market = Market()
     broker, session = start(market)
     session.step()
-    market.price, market.now = 80, MONDAY + DAY * 2
+    vote(2)
+    next_day(market, session)
+    assert broker.open_positions
+    vote(1)
+    next_day(market, session)
+    assert broker.positions[0].exit_reason is ExitReason.SIGNAL
+    vote(3)
+    next_day(market, session)
+    assert len(broker.positions) == 2
+
+
+def test_the_vote_changes_only_with_a_new_daily_candle(vote):
+    market = Market()
+    broker, session = start(market)
     session.step()
-    market.price, market.now = 110, MONDAY + DAY * 3
+    vote(0)
+    market.now += timedelta(hours=23)
     session.step()
+    assert broker.open_positions
+
+
+def test_after_a_stop_it_waits_for_the_next_day(vote):
+    market = Market()
+    broker, session = start(market)
+    session.step()
+    market.price, market.now = 80, market.now + timedelta(hours=2)
+    session.step()
+    market.price, market.now = 110, market.now + timedelta(hours=2)
     _, restarted = start(market, broker)
     restarted.step()
     assert len(broker.positions) == 1
-    market.closes[MONDAY + DAY * 6] = 110.0
-    market.now = MONDAY + DAY * 7 + timedelta(minutes=1)
-    session.step()
+    next_day(market, restarted)
     assert len(broker.open_positions) == 1
 
 
-def test_a_restart_midweek_keeps_the_position_and_opens_no_second_one():
+def test_a_restart_keeps_the_position_and_opens_no_second_one(vote):
     market = Market()
     broker, session = start(market)
     session.step()
-    market.now = MONDAY + DAY * 3
+    vote(2)
     _, restarted = start(market, broker)
     restarted.step()
     assert len(broker.positions) == 1 and broker.open_positions
 
 
-def test_a_missing_sunday_candle_is_retried_not_guessed():
+def test_a_missing_candle_is_retried_not_guessed(vote):
     market = Market()
-    market.missing.add(MONDAY - DAY)
+    market.missing.add(DAY1 - DAY)
     broker, session = start(market)
     session.step()
     assert not broker.positions
@@ -128,27 +150,27 @@ def test_a_missing_sunday_candle_is_retried_not_guessed():
     assert broker.open_positions
 
 
-def test_a_gap_in_the_hundred_days_is_refused():
+def test_a_gap_in_the_history_is_refused():
     market = Market()
-    market.missing.add(MONDAY - DAY * 50)
+    market.missing.add(DAY1 - DAY * 150)
     with pytest.raises(MarketDataUnavailable):
-        sunday_trend(market.daily(108), MONDAY)
+        closed_history(market.candles(301), DAY1)
 
 
-def test_an_outage_at_the_exit_is_retried():
+def test_an_outage_at_the_exit_is_retried(vote):
     market = Market()
     broker, session = start(market)
     session.step()
-    market.closes[MONDAY + DAY * 6] = 90.0
-    market.now, market.down = MONDAY + DAY * 7 + timedelta(minutes=1), True
-    session.step()
+    vote(0)
+    market.down = True
+    next_day(market, session)
     assert broker.open_positions
     market.down = False
     session.step()
     assert not broker.open_positions
 
 
-def test_drawdown_limit_blocks_entries():
+def test_drawdown_limit_blocks_entries(vote):
     market = Market()
     broker, session = start(market)
     broker.peak_equity = D(11700)  # 14.5% below the peak: allowed
@@ -163,15 +185,7 @@ def test_drawdown_limit_blocks_entries():
     assert broker.open_positions
 
 
-def test_week_starts_on_monday_utc():
-    sunday_night = datetime(2024, 1, 7, 23, 59, tzinfo=UTC)
-    assert week_start(sunday_night) == MONDAY
-    assert week_start(sunday_night + timedelta(minutes=1)) == MONDAY + DAY * 7
-    warsaw = datetime.fromisoformat("2024-01-08T00:30:00+01:00")  # still Sunday in UTC
-    assert week_start(warsaw) == MONDAY
-
-
 @pytest.mark.parametrize("extra", [["--csv", "x.csv"], ["--leverage", "2"]])
-def test_intraday_options_are_refused_for_the_trend_strategy(extra):
+def test_intraday_options_are_refused_for_the_daily_strategy(extra):
     with pytest.raises(SystemExit):
         run.main(extra)

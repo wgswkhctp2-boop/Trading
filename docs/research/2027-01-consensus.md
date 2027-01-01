@@ -19,3 +19,26 @@
   tygodniu.
 - **Ostrzeżenie:** te same dane BTC były już użyte w wielu testach, a wyniki pojedynczych sygnałów
   są znane. Dobry wynik byłby więc słabym dowodem.
+
+# Wynik: brak dowodu, ale rozsądna alternatywa
+
+`python -m app.research.consensus_study` z katalogu `artifacts/trading-intelligence/backend`.
+
+| BTC, całym kapitałem | 2018-07–2022 | Obsunięcie | Przypadek | 2023–2026-12 | Obsunięcie | Przypadek |
+|---|---|---|---|---|---|---|
+| Kupno i trzymanie | 158% | 77% | – | 188% | 65% | – |
+| **3 z 4, wyjście przy 1** | 362% | 64% | 0,07 | 156% | 34% | 0,16 |
+| Średnia 100 dni raz w tygodniu | 454% | 56% | 0,05 | 84% | 41% | 0,35 |
+
+- Sharpe był wyższy niż przy trzymaniu w obu okresach (0,93 wobec 0,66 i 0,85 wobec 0,80), ale
+  „przypadek” nie zszedł poniżej 0,05. Kryterium niespełnione.
+- Wynik zależy od szczegółów: w drugim okresie warianty dały od 52% do 162%.
+- Na ETH: 525% wobec 162% i 34% wobec 27%, przypadek 0,13 i 0,31, w drugim okresie Sharpe niższy
+  niż przy trzymaniu.
+- Sygnały są do siebie podobne, więc ich zgodność daje mało nowej informacji. Transakcji jest
+  mniej niż w starej zasadzie (około 1–2 rocznie), mimo codziennej decyzji.
+- Konto demo z limitami 2% / 4% / 15% (`python -m app.research.daily_replay`): 46% i 13%,
+  obsunięcie 14% i 4%, 6 i 8 transakcji.
+
+Konto demo używa tej zasady na życzenie właściciela, jako eksperymentu. To nie jest porada
+inwestycyjna.

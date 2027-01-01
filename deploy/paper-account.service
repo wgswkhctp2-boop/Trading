@@ -7,8 +7,8 @@ After=network-online.target time-sync.target
 [Service]
 User=paper
 WorkingDirectory=/opt/trading/artifacts/trading-intelligence/backend
-# Once a minute is enough for a weekly strategy and keeps the traffic inside the free 1 GB.
-ExecStart=/opt/paper-venv/bin/python -m app.paper.run --state /var/lib/paper-account/BTCUSD-trend.json --poll-seconds 60
+# Every 20 seconds is about 0.8 GB of traffic a month; Google Cloud gives 1 GB for free.
+ExecStart=/opt/paper-venv/bin/python -m app.paper.run --state /var/lib/paper-account/BTCUSD-daily.json --poll-seconds 20
 StateDirectory=paper-account
 Restart=on-failure
 RestartSec=30

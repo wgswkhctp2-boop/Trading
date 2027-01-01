@@ -1,9 +1,8 @@
-"""Mid-term strategy for the paper account: hold BTC while it is above its 100-day average.
+"""Mid-term strategy for the paper account: hold BTC while several daily signals agree.
 
-Once a week the Sunday close (UTC) is compared with the average of the last 100 daily closes.
-Above it the account holds a long position until a later Sunday closes below; otherwise it
-holds cash. It never goes short. This is the "above 100-day average" rule of
-app/research/slow_trend.py plus a stop, which the risk limit needs to set the size.
+After every daily candle (00:00 UTC) the four signals in app/analytics/daily.py vote. The account
+buys on any day when at least 3 of them say "up" and sells when at most 1 still does; otherwise
+it keeps what it has. It never goes short. Tested in docs/research/2027-01-consensus.md.
 
 RiskGate decides on every entry with the limits in LIMITS. They are higher than the 0.5%, 2%
 and 8% used elsewhere, because this account is simulated and trades only a few times a year.
@@ -14,6 +13,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 
+from app.analytics.daily import HISTORY_DAYS, position, votes
 from app.decision.risk_gate import HardRiskGate
 from app.domain.ports import MarketDataUnavailable
 from app.domain.schemas import Decision, MarketCandle, RiskSettings, VolatilityState
@@ -22,8 +22,7 @@ from app.paper.models import ExitReason, Side
 
 logger = logging.getLogger(__name__)
 
-AVERAGE_DAYS = 100
-# Wide on purpose: the weekly decision is the normal exit, the stop is for a crash in between.
+# Wide on purpose: the signals are the normal exit, the stop is for a sudden crash.
 STOP_DISTANCE = Decimal("0.20")
 DAY = timedelta(days=1)
 LIMITS = RiskSettings(
@@ -35,25 +34,16 @@ NORMAL_VOLATILITY = VolatilityState(
 )
 
 
-def week_start(now: datetime) -> datetime:
-    """Monday 00:00 UTC, when the Sunday candle has closed."""
-    midnight = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    return midnight - DAY * midnight.weekday()
+def closed_history(candles: Sequence[MarketCandle], today: datetime) -> list[MarketCandle]:
+    """The last HISTORY_DAYS closed days. A missing day is an error, never a shorter history."""
+    history = [c for c in candles if c.timestamp < today][-HISTORY_DAYS:]
+    if [c.timestamp for c in history] != [today - DAY * i for i in range(HISTORY_DAYS, 0, -1)]:
+        raise MarketDataUnavailable(f"The last {HISTORY_DAYS} daily candles are not complete yet.")
+    return history
 
 
-def sunday_trend(candles: Sequence[MarketCandle], monday: datetime) -> tuple[float, float]:
-    """(Sunday close, 100-day average). A missing day is an error, never a shorter average."""
-    history = [c for c in candles if c.timestamp < monday][-AVERAGE_DAYS:]
-    expected = [monday - DAY * i for i in range(AVERAGE_DAYS, 0, -1)]
-    if [c.timestamp for c in history] != expected:
-        raise MarketDataUnavailable(
-            f"The {AVERAGE_DAYS} daily candles up to Sunday are not complete yet."
-        )
-    return history[-1].close, sum(c.close for c in history) / AVERAGE_DAYS
-
-
-class TrendSession:
-    """Brings the account in line with this week's trend. Every step can safely be repeated."""
+class DailySession:
+    """Brings the account in line with today's votes. Every step can safely be repeated."""
 
     def __init__(
         self,
@@ -69,8 +59,8 @@ class TrendSession:
         self._gate = HardRiskGate(
             risk_cap=LIMITS.riskPerTradePercent, daily_cap=LIMITS.dailyLossLimitPercent
         )
-        self._week: datetime | None = None
-        self._up = False
+        self._day: datetime | None = None
+        self._votes = 0
         self._last_note = ""
 
     def step(self) -> None:
@@ -84,41 +74,39 @@ class TrendSession:
             self._note(str(error))
 
     def decide(self) -> None:
-        monday = week_start(self._clock())
-        if monday != self._week:
-            # Enough candles for the whole week, in case the program starts on a Sunday.
-            close, average = sunday_trend(self._daily_candles(AVERAGE_DAYS + 8), monday)
-            self._up, self._week = close > average, monday
-            self._note(
-                f"week of {monday:%Y-%m-%d}: Sunday close {close:.2f}, {AVERAGE_DAYS}-day average "
-                f"{average:.2f}: {'hold BTC' if self._up else 'hold cash'}"
-            )
+        today = self._clock().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        if today != self._day:
+            result = votes(closed_history(self._daily_candles(HISTORY_DAYS + 1), today))
+            self._votes, self._day = sum(result.values()), today
+            listed = ", ".join(f"{name}: {'up' if up else 'down'}" for name, up in result.items())
+            self._note(f"{today:%Y-%m-%d}: {self._votes} of {len(result)} signals agree ({listed})")
         mine = [p for p in self._broker.open_positions if p.symbol == self.symbol]
-        if mine and not self._up:
-            for position in mine:
-                self._broker.close_position(position.id, ExitReason.SIGNAL)
-                self._note(f"closed at {position.exit_price:.2f}, net {position.net_pnl:.2f}")
-        elif self._up and not mine and not self._stopped_since(monday):
-            self._enter(monday)
+        hold = position(self._votes, held=bool(mine))
+        if mine and not hold:
+            for open_position in mine:
+                closed = self._broker.close_position(open_position.id, ExitReason.SIGNAL)
+                self._note(f"closed at {closed.exit_price:.2f}, net {closed.net_pnl:.2f}")
+        elif hold and not mine and not self._stopped_since(today):
+            self._enter(today)
 
-    def _stopped_since(self, monday: datetime) -> bool:
-        """After a stop, wait for the next Sunday instead of buying straight back."""
+    def _stopped_since(self, today: datetime) -> bool:
+        """After a stop, wait for the next daily vote instead of buying straight back."""
         return any(
             p.symbol == self.symbol
             and p.exit_reason in (ExitReason.STOP_LOSS, ExitReason.LIQUIDATION)
             and p.closed_at is not None
-            and p.closed_at > monday
+            and p.closed_at > today
             for p in self._broker.positions
         )
 
-    def _enter(self, monday: datetime) -> None:
+    def _enter(self, today: datetime) -> None:
         decision = Decision(
-            cycleId=f"trend-{monday:%Y-%m-%d}",
+            cycleId=f"daily-{today:%Y-%m-%d}",
             symbol=self.symbol,
             action="ENTER_LONG",
             confidence=1,
             citedSignals=[],
-            rationale=f"Sunday close above the {AVERAGE_DAYS}-day average.",
+            rationale=f"{self._votes} daily signals agree.",
             requiresCritic=False,
         )
         verdict = self._gate.check(
