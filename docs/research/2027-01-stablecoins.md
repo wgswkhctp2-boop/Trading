@@ -51,3 +51,24 @@ Uruchomienie z katalogu `artifacts/trading-intelligence/backend`:
 
 Wniosek: za mało na dodanie do strategii. Warto sprawdzić tę samą, niezmienioną zasadę na
 danych po 23 maja 2026, których ten test nie widział. To nie jest porada inwestycyjna.
+
+# Pogłębienie: pytania spisane przed uruchomieniem
+
+Te same dane, okresy, koszty i opóźnienie. Zasada 30 dni > 1% pozostaje bez zmian. Dane BTC
+zostały już raz użyte, więc pytania 2–4 mogą zasadę osłabić, ale nie mogą jej udowodnić.
+
+1. **Czy działa na ETH?** Ta sama zasada na ETH/USDT. Kryterium jak dla BTC: w obu okresach
+   Sharpe powyżej trzymania i przypadek poniżej 0,05. ETH jest mocno związany z BTC, więc to
+   tylko częściowo niezależny sprawdzian.
+2. **Czy zależy od doboru liczb?** Średnia pozycja z 20 ustawień naraz: okna 14, 30, 45, 60 i 90
+   dni, progi 0, 0,5, 1 i 2%. Kryterium: przypadek poniżej 0,05 w całym okresie 2019–2026-05.
+3. **Czy to nie jest ukryty trend ceny?** Tygodnie dzielimy na te z BTC powyżej i poniżej średniej
+   z 200 dni. W każdej grupie porównujemy tydzień z sygnałem i bez niego. Kryterium: po takim
+   podziale różnica jest dodatnia, a przypadek (przesunięcia sygnału) poniżej 0,05 w całym okresie.
+4. **Czy mniejsze obsunięcie to coś więcej niż trzymanie gotówki?** Odsetek losowych przesunięć
+   tych samych pozycji z obsunięciem nie większym niż w zasadzie. Kryterium: poniżej 0,05 w obu
+   okresach.
+5. **Co jest pierwsze?** Tylko informacyjnie: korelacja wzrostu podaży z 30 dni ze zwrotem BTC z
+   poprzednich i z następnych 30 dni.
+
+**Werdykt:** zasada zostaje kandydatem do konta demo tylko, gdy spełni kryteria 1, 2 i 3.
