@@ -1,0 +1,26 @@
+# The paper account as a background service. Installed by deploy/install-paper-account.sh.
+[Unit]
+Description=Paper trading account (simulated money, no real orders)
+Wants=network-online.target
+After=network-online.target time-sync.target
+
+[Service]
+User=paper
+WorkingDirectory=/opt/trading/artifacts/trading-intelligence/backend
+# Every 20 seconds is about 0.8 GB of traffic a month; Google Cloud gives 1 GB for free.
+ExecStart=/opt/paper-venv/bin/python -m app.paper.run --state /var/lib/paper-account/BTCUSD-daily.json --poll-seconds 20
+StateDirectory=paper-account
+Restart=on-failure
+RestartSec=30
+# 2: the account file is damaged or in use. Trying again would not help; a person has to look.
+RestartPreventExitStatus=2
+# A step may be waiting for the network; it must finish before the account is saved.
+TimeoutStopSec=180
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

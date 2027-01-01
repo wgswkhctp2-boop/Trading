@@ -20,7 +20,7 @@ from tests.test_paper_session import decision
 CONFIG = BrokerConfig()
 
 
-def open_account(tmp_path, provider=None, config=CONFIG, now=T0, symbol=S, strategy="trend"):
+def open_account(tmp_path, provider=None, config=CONFIG, now=T0, symbol=S, strategy="daily"):
     """The broker and its file, as after a program start (the lock is already released)."""
     account = AccountFile(tmp_path / "a.json", symbol, strategy, lambda: now)
     with account:
@@ -135,7 +135,7 @@ def test_empty_file_is_not_a_new_account(tmp_path):
 
 
 def test_two_programs_cannot_use_one_account(tmp_path):
-    with AccountFile(tmp_path / "a.json", S, "trend"):
+    with AccountFile(tmp_path / "a.json", S, "daily"):
         with pytest.raises(StateError, match="another program"):
             open_account(tmp_path)
     open_account(tmp_path)

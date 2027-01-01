@@ -125,28 +125,28 @@ When the market is closed the bars are STALE and the decision is HOLD.
 ### Paper trading (simulated account, 10,000 USD)
 
 ```sh
-python -m app.paper.run                         # mid-term trend, live BTC/USD; Ctrl+C prints a summary
-python -m app.research.trend_replay             # the same strategy on past prices (Binance)
+python -m app.paper.run                         # daily signals, live BTC/USD; Ctrl+C prints a summary
+python -m app.research.daily_replay             # the same strategy on past prices (Binance)
 python -m app.paper.run --strategy intraday --leverage 3
 python -m app.paper.run --strategy intraday --csv data/BTCUSD.csv   # replay history
 ```
 
 No key is needed and no order is sent anywhere. The API and the web app do not use it.
 
-- **`trend` (default):** once a week, when the Sunday candle closes (Monday 00:00 UTC), it holds
-  BTC if that close is above the average of the last 100 daily closes, otherwise cash. No short
-  positions, no leverage, no target. A stop 20% below the entry covers a crash in between; after
-  a stop it waits for the next Sunday. The risk agent checks every entry with
-  this account's own limits: 2% risk per trade, 4% daily loss and 15% drawdown. Each position is
-  then about 10% of the account. Started midweek, it joins the trend of the
-  last Sunday. Expect one to three trades a year, and months in cash.
+- **`daily` (default):** after each daily candle (00:00 UTC) four signals vote: price above the
+  100-day average, 50-day over 200-day average, positive 90-day return, 55/20-day breakout. It
+  buys on any day when at least 3 agree and sells when at most 1 is left. No short positions, no
+  leverage, no target. A stop 20% below the entry covers a sudden crash; after a stop it waits
+  for the next daily vote. The risk agent checks every entry with this account's own limits: 2%
+  risk per trade, 4% daily loss and 15% drawdown. Each position is then about 10% of the
+  account. On past prices it traded one or two times a year, with months in cash.
 - **`intraday`:** the same analytics, engine and risk gate as the API on 15-minute bars. It showed
   no edge after costs (`docs/research/2026-12-btc-signals.md`).
 
 - Buys fill at the ask, sells at the bid, plus 0.05% slippage and a 0.40% fee on each side
   (`--slippage`, `--fee`). The intraday stop, target and
   2-hour time exit match the backtest.
-- The risk per trade (2% for `trend`, 0.5% for `intraday`) includes fees and slippage. A price gap past the stop can lose more.
+- The risk per trade (2% for `daily`, 0.5% for `intraday`) includes fees and slippage. A price gap past the stop can lose more.
 - Leverage (1-5, isolated margin) only lowers the margin. An order whose liquidation price
   comes before its stop is refused.
 - A price older than 10 seconds blocks entries, exits and every automatic fill. Gemini's
@@ -155,7 +155,7 @@ No key is needed and no order is sent anywhere. The API and the web app do not u
 - If a bar touches both the stop and the target, the stop counts.
 - Exits are checked every 5 seconds while the script runs (`--poll-seconds`).
 - Not modelled: funding and borrowing costs, order book depth, partial fills.
-- The live account is saved in `data/paper/BTCUSD-trend.json` (`--state` for another file) after every
+- The live account is saved in `data/paper/BTCUSD-daily.json` (`--state` for another file) after every
   trade, once a minute and on exit, and continues from there. Stops touched while the program was
   off are not seen; it warns about that and checks them from the current price on. A damaged file
   is refused, never replaced. To start over, move the file away. Replays are not saved.
@@ -166,6 +166,31 @@ No key is needed and no order is sent anywhere. The API and the web app do not u
 - `PaperBroker.submit_order` also supports limit orders; the strategy itself uses market orders.
 - For fx files use `--calendar fx` and set `--spread` and `--fee` to your broker's values.
   Live EUR/USD needs a `QuoteProvider` for Capital.com, which does not exist yet.
+
+### Paper account on a server
+
+On a Debian 12+ or Ubuntu 24.04+ server with systemd, this installs the `daily` account as a
+service that starts with the server and restarts after a crash:
+
+```sh
+sudo apt-get install -y git
+git clone https://github.com/wgswkhctp2-boop/Trading
+sudo bash Trading/deploy/install-paper-account.sh   # run again to update from GitHub
+
+sudo journalctl -u paper-account -n 20              # what it is doing
+sudo cat /var/lib/paper-account/BTCUSD-daily.json   # the account; back up this file
+```
+
+It asks for a price every 20 seconds and opens no port. After the drawdown limit, allow trading
+again with:
+
+```sh
+sudo systemctl stop paper-account
+cd /opt/trading/artifacts/trading-intelligence/backend
+sudo -u paper /opt/paper-venv/bin/python -m app.paper.run \
+  --state /var/lib/paper-account/BTCUSD-daily.json --reset-drawdown
+sudo systemctl start paper-account
+```
 
 The critic, the `--compare-critic` run and the debate script call the Claude API: install
 `.[critic]` and sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`).

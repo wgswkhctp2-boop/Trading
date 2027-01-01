@@ -1,6 +1,6 @@
 """Run a strategy on a paper account. Not reachable over HTTP; sends no real orders.
 
-    python -m app.paper.run                       # mid-term trend on live BTC/USD prices
+    python -m app.paper.run                       # daily signals on live BTC/USD prices
     python -m app.paper.run --strategy intraday   # the older 15-minute strategy
     python -m app.paper.run --strategy intraday --csv data/BTCUSD.csv  # replay history
     python -m app.paper.run --reset-drawdown      # allow trading again after the drawdown limit
@@ -24,11 +24,11 @@ from app.data.csv_candles import CsvFormatError, load_csv
 from app.domain.ports import MarketDataUnavailable
 from app.domain.schemas import RiskSettings
 from app.paper.broker import PaperBroker
+from app.paper.daily import LIMITS, DailySession
 from app.paper.models import BrokerConfig
 from app.paper.replay import ReplayProvider
 from app.paper.session import build_paper_pipeline, close_expired
 from app.paper.state import AccountFile, StateError
-from app.paper.trend import LIMITS, TrendSession
 from app.services.demo_trading import demo_trading_service
 from app.services.pipeline import TradingPipeline
 
@@ -147,7 +147,7 @@ def reset_drawdown(broker: PaperBroker, account: AccountFile, limit: float) -> N
 
 
 def trade_live(
-    session: LiveSession | TrendSession,
+    session: LiveSession | DailySession,
     broker: PaperBroker,
     account: AccountFile,
     poll_seconds: float,
@@ -193,7 +193,7 @@ def _decimal(text: str) -> Decimal:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--symbol", default="BTCUSD", type=str.upper)
-    parser.add_argument("--strategy", choices=["trend", "intraday"], default="trend")
+    parser.add_argument("--strategy", choices=["daily", "intraday"], default="daily")
     parser.add_argument("--csv", help="replay this file instead of live prices")
     parser.add_argument("--tz-offset-hours", type=float, default=0.0)
     parser.add_argument("--calendar", choices=["24x7", "fx"], default="24x7")
@@ -222,15 +222,15 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--poll-seconds must be positive")
     if args.csv and (args.state or args.reset_drawdown):
         parser.error("--state and --reset-drawdown are for the live account, not for --csv")
-    if args.strategy == "trend" and args.csv:
+    if args.strategy == "daily" and args.csv:
         parser.error(
-            "--csv needs --strategy intraday; for the trend strategy on past prices "
-            "run python -m app.research.trend_replay"
+            "--csv needs --strategy intraday; for the daily strategy on past prices "
+            "run python -m app.research.daily_replay"
         )
-    if args.strategy == "trend" and args.leverage != 1:
+    if args.strategy == "daily" and args.leverage != 1:
         parser.error("--leverage is only for --strategy intraday")
-    trend = args.strategy == "trend"
-    risk = (lambda: LIMITS) if trend else demo_trading_service.get_risk_settings
+    daily = args.strategy == "daily"
+    risk = (lambda: LIMITS) if daily else demo_trading_service.get_risk_settings
 
     if args.csv:
         logging.basicConfig(level=logging.WARNING)
@@ -262,8 +262,8 @@ def main(argv: list[str] | None = None) -> None:
                 if args.reset_drawdown:
                     reset_drawdown(broker, account, risk().maxDrawdownPercent)
                 else:
-                    if args.strategy == "trend":
-                        session = TrendSession(
+                    if args.strategy == "daily":
+                        session = DailySession(
                             args.symbol,
                             lambda count: live.get_candles(args.symbol, count, "1day"),
                             broker,

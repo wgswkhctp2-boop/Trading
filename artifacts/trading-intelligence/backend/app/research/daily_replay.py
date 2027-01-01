@@ -1,27 +1,24 @@
 """The mid-term paper strategy on past BTC prices, through the real paper account (offline).
 
-    python -m app.research.trend_replay
+    python -m app.research.daily_replay
 
-Runs app/paper/trend.py day by day, so sizes, costs, the stop and the risk limits are those of
+Runs app/paper/daily.py day by day, so sizes, costs, the stop and the risk limits are those of
 the live paper account.
 """
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from app.domain.schemas import MarketCandle
 from app.paper.broker import PaperBroker
+from app.paper.daily import DAY, DailySession
 from app.paper.models import ExitReason
 from app.paper.replay import ReplayProvider
-from app.paper.trend import AVERAGE_DAYS, DAY, TrendSession
 from app.research.binance_history import load, load_days
+from app.research.consensus_study import PERIODS
 from app.research.slow_trend import above_average, positions, simulate
 
 FIRST, LAST = date(2017, 9, 1), date(2026, 12, 30)
-PERIODS = {
-    "2018-07..2022": (datetime(2018, 7, 2, tzinfo=UTC), datetime(2023, 1, 2, tzinfo=UTC)),
-    "2023..2026-12": (datetime(2023, 1, 2, tzinfo=UTC), datetime(2026, 12, 28, tzinfo=UTC)),
-}
 
 
 def replay(
@@ -33,7 +30,7 @@ def replay(
     """
     provider = ReplayProvider("BTCUSD", candles, Decimal(0), DAY)
     broker = PaperBroker(provider, clock=provider.now)
-    session = TrendSession(
+    session = DailySession(
         "BTCUSD",
         lambda count: provider.get_candles("BTCUSD", count),
         broker,
@@ -54,14 +51,14 @@ def replay(
 
 def main() -> None:
     candles = load("1d", FIRST, date(2026, 11, 30)) + load_days(date(2026, 12, 1), LAST)
-    rule = positions(candles, above_average(AVERAGE_DAYS))
+    rule = positions(candles, above_average(100))
     for period, (start, end) in PERIODS.items():
         index = [i for i, c in enumerate(candles) if start <= c.timestamp <= end]
         opens = [candles[i].open for i in index]
         print(f"\n{period}")
         for name, held in (
             ("buy and hold", [1] * (len(index) - 1)),
-            ("rule without the stop", [rule[i] for i in index[:-1]]),
+            ("old rule: 100-day, weekly", [rule[i] for i in index[:-1]]),
         ):
             r = simulate(opens, held)
             print(f"  {name:32}{r.total_pct:6.1f}%, drawdown {r.max_drawdown_pct:4.1f}%")
