@@ -30,8 +30,12 @@ from app.domain.schemas import (
     TradingStrategy,
     Verdict,
 )
+from app.services.demo_backtest import STRATEGIES, build_series
+from app.services.demo_backtest import run_backtest as simulate
 
 _NOW = datetime.now(UTC)
+_SERIES_BARS = 240
+_CHART_BARS = 48
 _SYMBOLS = {
     "SPX": ("US 500 Index", 5_280.0),
     "SPY": ("SPDR S&P 500 ETF", 590.0),
@@ -115,6 +119,7 @@ _POSITIONS = [
     ),
 ]
 
+# The metrics are filled in by get_strategies() from a run on the reference series.
 _STRATEGIES = [
     TradingStrategy(
         id="trend-pullback",
@@ -122,10 +127,10 @@ _STRATEGIES = [
         description="Illustrative pullback rules with a volatility filter.",
         status="PAPER",
         symbols=["SPX", "NVDA"],
-        winRate=58.4,
-        profitFactor=1.42,
-        maxDrawdown=6.8,
-        tradesCount=124,
+        winRate=0,
+        profitFactor=0,
+        maxDrawdown=0,
+        tradesCount=0,
     ),
     TradingStrategy(
         id="range-reversion",
@@ -133,10 +138,10 @@ _STRATEGIES = [
         description="Example mean-reversion rules for range-bound conditions.",
         status="RESEARCH",
         symbols=["EURUSD", "AAPL"],
-        winRate=54.1,
-        profitFactor=1.18,
-        maxDrawdown=8.2,
-        tradesCount=86,
+        winRate=0,
+        profitFactor=0,
+        maxDrawdown=0,
+        tradesCount=0,
     ),
     TradingStrategy(
         id="volatility-breakout",
@@ -144,10 +149,10 @@ _STRATEGIES = [
         description="A sample breakout hypothesis with a strict risk budget.",
         status="PAUSED",
         symbols=["BTCUSD", "SPX"],
-        winRate=49.7,
-        profitFactor=1.26,
-        maxDrawdown=11.4,
-        tradesCount=203,
+        winRate=0,
+        profitFactor=0,
+        maxDrawdown=0,
+        tradesCount=0,
     ),
 ]
 
@@ -250,7 +255,24 @@ class DemoTradingService:
         return COLLABORATION
 
     def get_strategies(self) -> list[TradingStrategy]:
-        return _STRATEGIES
+        candles = self._market_candles("SPY", "1M")
+        catalogue = []
+        for strategy in _STRATEGIES:
+            outcome = simulate(strategy.id, candles, 100_000)
+            profit = sum(t.pnl for t in outcome.trades if t.pnl > 0)
+            loss = -sum(t.pnl for t in outcome.trades if t.pnl < 0)
+            factor = min(profit / loss, 9.99) if loss else 9.99 if profit else 0.0
+            catalogue.append(
+                strategy.model_copy(
+                    update={
+                        "winRate": outcome.win_rate,
+                        "profitFactor": round(factor, 2),
+                        "maxDrawdown": outcome.max_drawdown_percent,
+                        "tradesCount": outcome.trades_count,
+                    }
+                )
+            )
+        return catalogue
 
     def get_trades(self) -> list[TradeRecord]:
         return _TRADES
@@ -305,20 +327,17 @@ class DemoTradingService:
             openPositions=len(_POSITIONS),
         )
 
-    def get_market(self, symbol: str, interval: str) -> MarketSnapshot:
-        instrument = _SYMBOLS.get(symbol.upper())
-        if instrument is None:
-            raise KeyError(symbol)
-
-        name, base_price = instrument
-        seed = f"{symbol.upper()}:{interval}".encode("utf-8")
+    def _market_candles(self, symbol: str, interval: str) -> list[MarketCandle]:
+        """Generated series behind the chart and the demo backtests. Same inputs, same prices."""
+        _, base_price = _SYMBOLS[symbol.upper()]
+        seed = f"{symbol.upper()}:{interval}".encode()
         rng = random.Random(int(hashlib.sha256(seed).hexdigest()[:8], 16))
         step = {"1D": timedelta(hours=1), "1W": timedelta(hours=4), "1M": timedelta(days=1)}[
             interval
         ]
         current = base_price
         candles: list[MarketCandle] = []
-        for index in range(48):
+        for index in range(_SERIES_BARS):
             drift = math.sin(index / 4.0) * base_price * 0.0012
             movement = rng.uniform(-0.0018, 0.0018) * base_price
             open_price = current
@@ -327,7 +346,7 @@ class DemoTradingService:
             low_price = min(open_price, close_price) - rng.uniform(0.0002, 0.0012) * base_price
             candles.append(
                 MarketCandle(
-                    timestamp=_NOW - step * (47 - index),
+                    timestamp=_NOW - step * (_SERIES_BARS - 1 - index),
                     open=round(open_price, 5),
                     high=round(high_price, 5),
                     low=round(low_price, 5),
@@ -335,55 +354,40 @@ class DemoTradingService:
                 )
             )
             current = close_price
+        return candles
 
-        last_close = candles[-1].close
+    def get_market(self, symbol: str, interval: str) -> MarketSnapshot:
+        candles = self._market_candles(symbol, interval)
+        series = build_series(candles)
         return MarketSnapshot(
             symbol=symbol.upper(),
-            name=name,
+            name=_SYMBOLS[symbol.upper()][0],
             interval=interval,
-            candles=candles,
+            candles=candles[-_CHART_BARS:],
             indicators=[
-                MarketIndicator(name="EMA 20", value=round(last_close * 0.997, 5), unit="price"),
-                MarketIndicator(name="RSI 14", value=round(48 + rng.random() * 18, 1), unit="index"),
-                MarketIndicator(
-                    name="ATR 14",
-                    value=round(base_price * 0.006, 5),
-                    unit="price",
-                ),
+                MarketIndicator(name="EMA 20", value=round(series.ema_fast[-1], 5), unit="price"),
+                MarketIndicator(name="EMA 50", value=round(series.ema_slow[-1], 5), unit="price"),
+                MarketIndicator(name="RSI 14", value=round(series.rsi[-1], 1), unit="index"),
+                MarketIndicator(name="ATR 14", value=round(series.atr[-1], 5), unit="price"),
             ],
         )
 
     def run_backtest(self, request: BacktestInput) -> BacktestResult:
-        if request.strategyId not in {strategy.id for strategy in _STRATEGIES}:
+        if request.strategyId not in STRATEGIES:
             raise KeyError(request.strategyId)
-        if request.symbol.upper() not in _SYMBOLS:
-            raise KeyError(request.symbol)
-
-        key = f"{request.strategyId}:{request.symbol}:{request.interval}".encode("utf-8")
-        digest = hashlib.sha256(key).digest()
-        net_return = 2.0 + (digest[0] / 255) * 11.0
-        win_rate = 43.0 + (digest[1] / 255) * 22.0
-        max_drawdown = 2.0 + (digest[2] / 255) * 9.0
-        curve = [
-            EquityPoint(
-                timestamp=_NOW - timedelta(days=(23 - index)),
-                value=round(
-                    request.startingCapital
-                    * (1 + (net_return / 100) * index / 23)
-                    * (1 + math.sin(index / 2.6) * 0.002),
-                    2,
-                ),
-            )
-            for index in range(24)
-        ]
+        candles = self._market_candles(request.symbol, request.interval)
+        outcome = simulate(request.strategyId, candles, request.startingCapital)
         return BacktestResult(
             strategyId=request.strategyId,
             symbol=request.symbol.upper(),
-            netReturnPercent=round(net_return, 2),
-            winRate=round(win_rate, 1),
-            maxDrawdownPercent=round(max_drawdown, 2),
-            tradesCount=34 + digest[3] % 90,
-            equityCurve=curve,
+            netReturnPercent=outcome.net_return_percent,
+            winRate=outcome.win_rate,
+            maxDrawdownPercent=outcome.max_drawdown_percent,
+            tradesCount=outcome.trades_count,
+            equityCurve=[
+                EquityPoint(timestamp=timestamp, value=value)
+                for timestamp, value in outcome.equity_curve
+            ],
         )
 
     def get_risk_settings(self) -> RiskSettings:
@@ -465,9 +469,7 @@ class DemoSink:
     def __init__(self) -> None:
         self.records: list[ExecutionReport] = []
 
-    def submit(
-        self, decision: Decision, verdict: Verdict, regime: RegimeMap
-    ) -> ExecutionReport:
+    def submit(self, decision: Decision, verdict: Verdict, regime: RegimeMap) -> ExecutionReport:
         if not verdict.approved or decision.action == "HOLD":
             report = ExecutionReport(
                 sink="demo", accepted=False, note="Not approved by RiskGate; nothing recorded."
