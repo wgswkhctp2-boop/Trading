@@ -3,10 +3,14 @@
 This Python service powers the web app's demo workspace. Its market candles,
 signals, account values, strategy results, and trade history are generated
 examples. They are not live market data, investment advice, or real trades.
+Two opt-in exceptions read real prices: EURUSD pipeline cycles and the paper trading script
+(see below).
 
 ## Run locally
 
-From this directory:
+Whole app, from the repository root: `bash run-local.sh` (Linux, macOS or WSL).
+
+API only, from this directory:
 
 ```sh
 python -m pip install -r requirements.txt
@@ -17,14 +21,152 @@ Copy `.env.example` to `.env` only if you need to change local demo settings.
 The API listens under `/api/trading`; interactive API documentation is at
 `/api/trading/docs`.
 
+## Architecture v2
+
+The decision path is code, not LLM calls. See `docs/architecture-v2.md` at the repository root.
+
+```
+15m candles -> analytics (4 Signals + RegimeMap + VolatilityState)      app/analytics/
+            -> rule DecisionEngine -> ENTER_LONG | ENTER_SHORT | HOLD    app/decision/engine.py
+            -> [LLM critic: only if AGENTS_ENABLED=true, only on entry]  app/decision/llm_critic.py
+            -> hard RiskGate (0.5% per trade, 2% per day, veto)         app/decision/risk_gate.py
+            -> DemoSink (in-memory record; no broker)                    app/services/demo_trading.py
+```
+
+`POST /api/trading/pipeline/run` with `{"symbol": "SPX"}` runs one cycle on simulated data.
+
+Offline research tools (never imported by the API):
+
+```sh
+python -m app.research.backtest --symbol SPX --bars 1000
+AGENTS_ENABLED=true python -m app.research.backtest --symbol SPX --compare-critic
+python -m app.research.debate --symbols SPX NVDA --out research_logs/debate.jsonl
+```
+
+### Backtesting on historical data
+
+Export M15 (or M1/M5) bars from MetaTrader 5 — in the Symbols window choose the symbol,
+open the Bars tab, request the date range and press Export — then run:
+
+```sh
+python -m app.research.backtest --csv data/EURUSD.csv --tz-offset-hours 2 \
+    --start 2023-01-01 --end 2025-01-01
+```
+
+- `--tz-offset-hours`: the broker's server-time offset from UTC (often 2 or 3; check the
+  time shown in Market Watch against UTC). Sessions are classified in UTC.
+- `--calendar fx` (the default for CSV) treats the weekend close and Christmas / New Year as
+  normal closures; any other missing bars still mark the data DEGRADED and force HOLD.
+  Use `--calendar 24x7` for crypto.
+- MT5 tab-separated exports, MT4-style headerless CSVs and generic
+  `timestamp,open,high,low,close` files are accepted, in UTF-8 or UTF-16. Invalid rows are
+  dropped and counted in the `load` section of the output; nothing is filled in.
+- Check `degraded_cycles` in the result: a high count means gaps in the data, not a quiet market.
+
+- `--cost`: spread + commission + slippage per round trip in price units (`0.0001` = 1 pip on
+  EUR/USD). The default is 0, which makes results look better than they are; always set it.
+  Position size is based on the stop distance alone, so a stopped trade loses 0.5% plus this cost.
+
+### EUR/USD history from Dukascopy
+
+Free, no account. Either export M15 candles with GMT time from
+<https://www.dukascopy.com/swiss/english/marketwatch/historical/>, or in a shell with Node:
+
+```sh
+npx dukascopy-node -i eurusd -from 2024-01-01 -to 2025-01-01 -t m15 -f csv -dir data -fn EURUSD
+python -m app.research.backtest --csv data/EURUSD.csv --cost 0.0001
+```
+
+Both formats state their own time zone, so `--tz-offset-hours` is ignored for them.
+`data/` is not committed.
+
+### Trade audit
+
+The app's Trade audit screen (`POST /api/trading/trade-audit`) takes a CSV of closed trades from
+any bot and reports the result after costs and whether it can be told apart from luck.
+
+- Columns: `opened_at, closed_at, side, quantity, entry_price, exit_price`, optional `symbol` and
+  `fee` (total per trade). Common alternatives such as `qty` or `direction` also work.
+- One unreadable row stops the audit: a skipped losing trade would change the answer.
+- Trades of one day count as one observation. A verdict needs 30 trades on 10 days.
+- The file is processed in memory and not stored. The report cannot show that trades are real.
+- `python -m app.paper.run --trades-out trades.csv` writes the paper account in this format.
+  The example on the screen is that bot on Gemini BTC/USD prices, December 2026, with a 0.02% fee.
+
+### BTC signal studies
+
+```sh
+python -m app.research.signal_study   # the four 15m signals, 2022 onwards
+python -m app.research.slow_trend     # slow daily trend rules against buy and hold
+```
+
+Both download BTC/USDT history from Binance's public archive into `data/binance/`. Neither found
+an edge after costs; see `docs/research/2026-12-btc-signals.md` at the repository root.
+
+### Real EUR/USD prices from Capital.com (demo account)
+
+1. Open a Capital.com demo account and turn on two-factor authentication.
+2. In Settings > API integrations, generate a key and give it its own password.
+3. Set these in a local `.env`, then restart the API:
+   `MARKET_DATA_SOURCE=capital`, `CAPITAL_API_KEY`, `CAPITAL_IDENTIFIER` (your login) and
+   `CAPITAL_API_PASSWORD` (the key's password, not the login password).
+4. Check it: `python -m app.research.check_capital`
+
+EURUSD cycles then carry `dataLabel: LIVE_PRICES`. Other symbols, the account and execution
+stay simulated. If the source fails, the API answers 503 instead of using simulated prices.
+When the market is closed the bars are STALE and the decision is HOLD.
+
+### Paper trading (simulated account, 10,000 USD)
+
+```sh
+python -m app.paper.run                         # live BTC/USD from Gemini; Ctrl+C prints a summary
+python -m app.paper.run --csv data/BTCUSD.csv   # replay history
+python -m app.paper.run --leverage 3
+```
+
+It runs the same analytics, engine and risk gate as the API, but approved decisions open
+simulated long or short positions. No key is needed and no order is sent anywhere. The API and
+the web app do not use it.
+
+- Buys fill at the ask, sells at the bid, plus 0.05% slippage and a 0.40% fee on each side
+  (`--slippage`, `--fee`). Stop, target and the 2-hour time exit match the backtest.
+- The 0.5% risk per trade includes fees and slippage. A price gap past the stop can lose more.
+- Leverage (1-5, isolated margin) only lowers the margin. An order whose liquidation price
+  comes before its stop is refused.
+- A price older than 10 seconds blocks entries, exits and every automatic fill. Gemini's
+  timestamp is its response time, so this catches delayed data, not a market that stands still.
+  The computer's clock must be right to within a few seconds.
+- If a bar touches both the stop and the target, the stop counts.
+- Exits are checked every 5 seconds while the script runs (`--poll-seconds`).
+- Not modelled: funding and borrowing costs, order book depth, partial fills. The account is in
+  memory and ends with the script.
+- `PaperBroker.submit_order` also supports limit orders; the strategy itself uses market orders.
+- For fx files use `--calendar fx` and set `--spread` and `--fee` to your broker's values.
+  Live EUR/USD needs a `QuoteProvider` for Capital.com, which does not exist yet.
+
+The critic, the `--compare-critic` run and the debate script call the Claude API: install
+`.[critic]` and sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`).
+
+## Tests
+
+```sh
+python -m pip install -r requirements.txt pytest httpx
+python -m pytest
+```
+
 ## Project map
 
-- `app/api/` — HTTP routes for dashboard, markets, agents, strategies, risk, and history
-- `app/agents/` — agent roster and collaboration examples
-- `app/connectors/` — integration boundaries; MetaTrader 5 is deliberately unavailable
+- `app/api/` — HTTP routes for dashboard, markets, agents, strategies, risk, history, trade audit and the v2 pipeline
+- `app/analytics/` — deterministic features, trend, volatility, structure, patterns, context
+- `app/decision/` — rule engine, hard risk gate, optional LLM critic
+- `app/research/` — offline backtest and debate scripts
+- `app/paper/` — simulated broker, replay and the paper trading script
+- `app/data/` — CSV loader for historical candles (offline research and paper replay)
+- `app/agents/` — roster shown in the UI (descriptive metadata only) and collaboration examples
+- `app/connectors/` — read-only Capital.com demo and Gemini public prices; MetaTrader 5 is deliberately unavailable
 - `app/core/` — environment-backed settings and safe defaults
 - `app/domain/` — response models and replaceable provider/repository interfaces
-- `app/services/` — demo data and the simulated backtest implementation
+- `app/services/` — demo data, demo port implementations and the pipeline wiring
 
 ## Runtime boundaries
 
@@ -35,4 +177,7 @@ The API listens under `/api/trading`; interactive API documentation is at
   install the corresponding extras only when implementing those integrations.
 - MetaTrader 5 is not imported or connected. Its connector fails closed until a
   separately reviewed integration is implemented.
-- The API contains no order-placement endpoint.
+- The API contains no order-placement endpoint. Approved pipeline decisions are recorded
+  by the in-memory `DemoSink` only. `app/paper` fills them on a simulated account, outside the API.
+- `AGENTS_ENABLED=false` (default): no LLM call happens at runtime.
+- `DEBATE_OFFLINE=true` is required; the debate script is not reachable over HTTP.

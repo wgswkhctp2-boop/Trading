@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query
 
+from app.domain.ports import MarketDataUnavailable
 from app.domain.schemas import (
     AgentMessage,
     BacktestInput,
@@ -7,15 +8,21 @@ from app.domain.schemas import (
     DashboardSnapshot,
     HealthStatus,
     MarketSnapshot,
+    PipelineRun,
+    PipelineRunInput,
     RiskSettings,
     RiskSettingsInput,
     SystemStatus,
+    TradeAuditInput,
+    TradeAuditReport,
     TradeRecord,
     TradingAgent,
     TradingSignal,
     TradingStrategy,
 )
 from app.services.demo_trading import demo_trading_service
+from app.services.pipeline import pipeline_for
+from app.services.trade_audit import TradeFileError, audit
 
 router = APIRouter()
 
@@ -87,3 +94,30 @@ def update_risk_settings(request: RiskSettingsInput) -> RiskSettings:
 @router.get("/system", response_model=SystemStatus)
 def get_system_status() -> SystemStatus:
     return demo_trading_service.get_system_status()
+
+
+@router.post("/pipeline/run", response_model=PipelineRun, tags=["pipeline"])
+def run_pipeline(request: PipelineRunInput) -> PipelineRun:
+    """Run one v2 cycle on 15m candles: analytics, rule decision, risk gate.
+
+    Prices are simulated, except EURUSD when MARKET_DATA_SOURCE=capital; see `dataLabel`.
+
+    Approved decisions go to the in-memory DemoSink only; no order is sent anywhere.
+    """
+    try:
+        return pipeline_for(request.symbol).run(request.symbol)
+    except KeyError as error:
+        raise HTTPException(
+            status_code=404, detail="Instrument is not available in demo mode"
+        ) from error
+    except MarketDataUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@router.post("/trade-audit", response_model=TradeAuditReport)
+def audit_trades(request: TradeAuditInput) -> TradeAuditReport:
+    """Audit an uploaded trade history. The file is processed in memory and not stored."""
+    try:
+        return audit(request)
+    except TradeFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

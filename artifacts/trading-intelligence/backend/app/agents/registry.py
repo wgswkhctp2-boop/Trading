@@ -11,7 +11,7 @@ AGENTS = [
         specialty="Coordination and decision synthesis",
         status="ANALYZING",
         confidence=82,
-        summary="Collects specialist notes and keeps the demo decision trail coherent.",
+        summary="v2: a deterministic rule (decision/engine.py) weighs module signals; no LLM.",
         lastRun=_NOW - timedelta(seconds=18),
     ),
     TradingAgent(
@@ -20,7 +20,7 @@ AGENTS = [
         specialty="Market structure",
         status="MONITORING",
         confidence=76,
-        summary="Reviews the sample price series and volatility context.",
+        summary="v2: analytics/structure.py classifies trend, range, expansion or contraction.",
         lastRun=_NOW - timedelta(minutes=2),
     ),
     TradingAgent(
@@ -29,7 +29,7 @@ AGENTS = [
         specialty="Momentum and reversals",
         status="ANALYZING",
         confidence=71,
-        summary="Tracks demo momentum conditions across the selected instruments.",
+        summary="v2: analytics/trend.py scores EMA alignment, ADX strength and rate of change.",
         lastRun=_NOW - timedelta(minutes=1),
     ),
     TradingAgent(
@@ -38,7 +38,7 @@ AGENTS = [
         specialty="Technical patterns",
         status="MONITORING",
         confidence=68,
-        summary="Checks example candles for illustrative patterns.",
+        summary="v2: analytics/patterns.py detects candle patterns; code validates each claim.",
         lastRun=_NOW - timedelta(minutes=4),
     ),
     TradingAgent(
@@ -47,7 +47,7 @@ AGENTS = [
         specialty="Volatility regimes",
         status="MONITORING",
         confidence=79,
-        summary="Summarizes simulated range and volatility changes.",
+        summary="v2: analytics/volatility.py sets the volatility regime and flags band breakouts.",
         lastRun=_NOW - timedelta(minutes=3),
     ),
     TradingAgent(
@@ -56,7 +56,7 @@ AGENTS = [
         specialty="Strategy experiments",
         status="IDLE",
         confidence=64,
-        summary="Maintains sample strategies for the demo backtest flow.",
+        summary="v2: offline only (research/backtest.py); not part of the runtime cycle.",
         lastRun=_NOW - timedelta(minutes=8),
     ),
     TradingAgent(
@@ -65,7 +65,7 @@ AGENTS = [
         specialty="Exposure and guardrails",
         status="MONITORING",
         confidence=96,
-        summary="Checks demo limits; all real execution remains disabled.",
+        summary="v2: decision/risk_gate.py enforces 0.5% per trade, 2% per day; absolute veto.",
         lastRun=_NOW - timedelta(seconds=44),
     ),
     TradingAgent(
@@ -74,7 +74,7 @@ AGENTS = [
         specialty="Contradiction checks",
         status="ANALYZING",
         confidence=88,
-        summary="Surfaces uncertainty and counterarguments in the sample discussion.",
+        summary="v2: optional LLM critic, off by default; may only lower confidence or veto.",
         lastRun=_NOW - timedelta(seconds=31),
     ),
 ]
