@@ -43,6 +43,12 @@ AGENTS_ENABLED=true python -m app.research.backtest --symbol SPX --compare-criti
 python -m app.research.debate --symbols SPX NVDA --out research_logs/debate.jsonl
 ```
 
+### Backtests in the web app
+
+The Strategies screen runs `app/services/demo_backtest.py` bar by bar over the same 240 generated
+candles the chart uses, with a 2 bps fee and 1 bp slippage per fill. Losses are shown as losses.
+The prices are simulated, so the results say nothing about real markets; use the commands below.
+
 ### Backtesting on historical data
 
 Export M15 (or M1/M5) bars from MetaTrader 5 — in the Symbols window choose the symbol,
