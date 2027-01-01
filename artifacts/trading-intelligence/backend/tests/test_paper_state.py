@@ -20,9 +20,9 @@ from tests.test_paper_session import decision
 CONFIG = BrokerConfig()
 
 
-def open_account(tmp_path, provider=None, config=CONFIG, now=T0, symbol=S):
+def open_account(tmp_path, provider=None, config=CONFIG, now=T0, symbol=S, strategy="trend"):
     """The broker and its file, as after a program start (the lock is already released)."""
-    account = AccountFile(tmp_path / "a.json", symbol, lambda: now)
+    account = AccountFile(tmp_path / "a.json", symbol, strategy, lambda: now)
     with account:
         return account.open(provider or FakeProvider(q(100)), config), account
 
@@ -110,6 +110,7 @@ def test_reset_is_refused_when_not_needed_or_with_an_open_position(tmp_path):
         (lambda d: d.pop("positions"), "damaged"),
         (lambda d: d.update(version=2), "another version"),
         (lambda d: d.update(symbol="ETHUSD"), "ETHUSD account"),
+        (lambda d: d.update(strategy="intraday"), "intraday strategy"),
         (lambda d: d.update(last_quotes={}), "last price"),
         (lambda d: d.update(fee_rate="0"), "fee_rate"),
     ],
@@ -134,7 +135,7 @@ def test_empty_file_is_not_a_new_account(tmp_path):
 
 
 def test_two_programs_cannot_use_one_account(tmp_path):
-    with AccountFile(tmp_path / "a.json", S):
+    with AccountFile(tmp_path / "a.json", S, "trend"):
         with pytest.raises(StateError, match="another program"):
             open_account(tmp_path)
     open_account(tmp_path)
@@ -186,5 +187,5 @@ def test_a_stop_signal_finishes_the_step_and_saves(tmp_path, number):
 
 def test_state_options_are_not_for_replays(capsys):
     with pytest.raises(SystemExit):
-        run.main(["--csv", "x.csv", "--reset-drawdown"])
+        run.main(["--strategy", "intraday", "--csv", "x.csv", "--reset-drawdown"])
     assert "not for --csv" in capsys.readouterr().err

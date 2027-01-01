@@ -269,6 +269,12 @@ class Verdict(ApiModel):
     vetoReason: str | None = None
 
 
+class PaperVerdict(Verdict):
+    """For the mid-term paper account, which has higher limits. The API never returns it."""
+
+    finalSizePercent: float = Field(ge=0, le=2)
+
+
 class ExecutionReport(ApiModel):
     sink: Literal["demo", "paper"]
     accepted: bool
