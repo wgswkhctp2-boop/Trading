@@ -1,7 +1,8 @@
-"""Run the strategy on a paper account. Not reachable over HTTP; sends no real orders.
+"""Run a strategy on a paper account. Not reachable over HTTP; sends no real orders.
 
-    python -m app.paper.run                       # live BTC/USD prices, stop with Ctrl+C
-    python -m app.paper.run --csv data/BTCUSD.csv # replay history
+    python -m app.paper.run                       # mid-term trend on live BTC/USD prices
+    python -m app.paper.run --strategy intraday   # the older 15-minute strategy
+    python -m app.paper.run --strategy intraday --csv data/BTCUSD.csv  # replay history
     python -m app.paper.run --reset-drawdown      # allow trading again after the drawdown limit
 
 The live account is kept in a file (--state) and continues after a restart. A replay is not saved.
@@ -27,6 +28,7 @@ from app.paper.models import BrokerConfig
 from app.paper.replay import ReplayProvider
 from app.paper.session import build_paper_pipeline, close_expired
 from app.paper.state import AccountFile, StateError
+from app.paper.trend import TrendSession
 from app.services.demo_trading import demo_trading_service
 from app.services.pipeline import TradingPipeline
 
@@ -145,7 +147,7 @@ def reset_drawdown(broker: PaperBroker, account: AccountFile, limit: float) -> N
 
 
 def trade_live(
-    session: LiveSession,
+    session: LiveSession | TrendSession,
     broker: PaperBroker,
     account: AccountFile,
     poll_seconds: float,
@@ -157,7 +159,7 @@ def trade_live(
     """
     stop = threading.Event()
     handlers = {s: signal.signal(s, lambda *_: stop.set()) for s in (signal.SIGINT, signal.SIGTERM)}
-    logger.info("paper trading %s; account: %s", session.symbol, account.path)
+    logger.info("paper trading %s on a simulated account: %s", session.symbol, account.path)
     logger.info("Ctrl+C stops, saves and prints the summary")
     halted = False
     try:
@@ -191,6 +193,7 @@ def _decimal(text: str) -> Decimal:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--symbol", default="BTCUSD", type=str.upper)
+    parser.add_argument("--strategy", choices=["trend", "intraday"], default="trend")
     parser.add_argument("--csv", help="replay this file instead of live prices")
     parser.add_argument("--tz-offset-hours", type=float, default=0.0)
     parser.add_argument("--calendar", choices=["24x7", "fx"], default="24x7")
@@ -200,7 +203,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--leverage", type=_decimal, default=Decimal(1))
     parser.add_argument("--poll-seconds", type=float, default=5.0)
     parser.add_argument(
-        "--state", type=Path, help="live account file (default: data/paper/SYMBOL.json)"
+        "--state", type=Path, help="live account file (default: data/paper/SYMBOL-STRATEGY.json)"
     )
     parser.add_argument(
         "--reset-drawdown",
@@ -219,6 +222,13 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--poll-seconds must be positive")
     if args.csv and (args.state or args.reset_drawdown):
         parser.error("--state and --reset-drawdown are for the live account, not for --csv")
+    if args.strategy == "trend" and args.csv:
+        parser.error(
+            "--csv needs --strategy intraday; for the trend strategy on past prices "
+            "run python -m app.research.trend_replay"
+        )
+    if args.strategy == "trend" and args.leverage != 1:
+        parser.error("--leverage is only for --strategy intraday")
     risk = demo_trading_service.get_risk_settings
 
     if args.csv:
@@ -244,15 +254,23 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"live prices exist only for: {', '.join(SYMBOLS)}")
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
         live = GeminiPublicProvider()
-        path = args.state or Path("data/paper") / f"{args.symbol}.json"
+        path = args.state or Path("data/paper") / f"{args.symbol}-{args.strategy}.json"
         try:
-            with AccountFile(path, args.symbol) as account:
+            with AccountFile(path, args.symbol, args.strategy) as account:
                 broker = account.open(live, config)
                 if args.reset_drawdown:
                     reset_drawdown(broker, account, risk().maxDrawdownPercent)
                 else:
-                    pipeline = build_paper_pipeline(live, broker, risk, leverage=args.leverage)
-                    session = LiveSession(args.symbol, live, broker, pipeline)
+                    if args.strategy == "trend":
+                        session = TrendSession(
+                            args.symbol,
+                            lambda count: live.get_candles(args.symbol, count, "1day"),
+                            broker,
+                            risk,
+                        )
+                    else:
+                        pipeline = build_paper_pipeline(live, broker, risk, leverage=args.leverage)
+                        session = LiveSession(args.symbol, live, broker, pipeline)
                     trade_live(session, broker, account, args.poll_seconds, risk)
         except (StateError, OSError) as error:
             parser.error(str(error))

@@ -107,11 +107,11 @@ def test_csv_replay_trades_and_respects_limits(tmp_path, capsys):
         for c in make_candles(trending())
     ]
     path.write_text("\n".join(["timestamp,open,high,low,close", *rows]))
-    run.main(["--csv", str(path)])
+    run.main(["--strategy", "intraday", "--csv", str(path)])
     result = json.loads(capsys.readouterr().out)
     assert result["trades"] > 0 and result["fees"] > 0
     assert min(t["net_pnl"] for t in result["trade_list"] if t["net_pnl"]) >= -51
-    run.main(["--csv", str(path)])
+    run.main(["--strategy", "intraday", "--csv", str(path)])
     assert json.loads(capsys.readouterr().out) == result  # repeatable
 
 
@@ -119,7 +119,7 @@ def test_bad_arguments_are_refused(tmp_path):
     for argv in (
         ["--symbol", "EURUSD"],
         ["--leverage", "6"],
-        ["--csv", str(tmp_path / "none.csv")],
+        ["--strategy", "intraday", "--csv", str(tmp_path / "none.csv")],
         ["--fee", "x"],
         ["--poll-seconds", "0"],
     ):

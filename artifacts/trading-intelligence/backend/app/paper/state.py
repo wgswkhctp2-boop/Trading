@@ -31,6 +31,7 @@ class SavedAccount(BaseModel):
 
     version: Literal[1] = 1
     symbol: str
+    strategy: str
     saved_at: AwareDatetime
     initial_balance: Decimal
     fee_rate: Decimal
@@ -50,10 +51,12 @@ class AccountFile:
         self,
         path: Path,
         symbol: str,
+        strategy: str,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.path = path
         self._symbol = symbol
+        self._strategy = strategy
         self._clock = clock
         self._saved_trades: list[tuple] | None = None
         self._saved_at = 0.0
@@ -111,6 +114,7 @@ class AccountFile:
     def save(self, broker: PaperBroker) -> None:
         saved = SavedAccount(
             symbol=self._symbol,
+            strategy=self._strategy,
             saved_at=self._clock(),
             initial_balance=broker.config.initial_balance,
             fee_rate=broker.config.fee_rate,
@@ -141,6 +145,10 @@ class AccountFile:
     def _check(self, saved: SavedAccount, config: BrokerConfig) -> None:
         if saved.symbol != self._symbol:
             raise StateError(f"{self.path} is a {saved.symbol} account, not {self._symbol}")
+        if saved.strategy != self._strategy:
+            raise StateError(
+                f"{self.path} belongs to the {saved.strategy} strategy, not {self._strategy}"
+            )
         for name in ("initial_balance", "fee_rate", "slippage_rate"):
             old, new = getattr(saved, name), getattr(config, name)
             if old != new:

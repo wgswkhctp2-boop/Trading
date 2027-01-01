@@ -125,17 +125,26 @@ When the market is closed the bars are STALE and the decision is HOLD.
 ### Paper trading (simulated account, 10,000 USD)
 
 ```sh
-python -m app.paper.run                         # live BTC/USD from Gemini; Ctrl+C prints a summary
-python -m app.paper.run --csv data/BTCUSD.csv   # replay history
-python -m app.paper.run --leverage 3
+python -m app.paper.run                         # mid-term trend, live BTC/USD; Ctrl+C prints a summary
+python -m app.research.trend_replay             # the same strategy on past prices (Binance)
+python -m app.paper.run --strategy intraday --leverage 3
+python -m app.paper.run --strategy intraday --csv data/BTCUSD.csv   # replay history
 ```
 
-It runs the same analytics, engine and risk gate as the API, but approved decisions open
-simulated long or short positions. No key is needed and no order is sent anywhere. The API and
-the web app do not use it.
+No key is needed and no order is sent anywhere. The API and the web app do not use it.
+
+- **`trend` (default):** once a week, when the Sunday candle closes (Monday 00:00 UTC), it holds
+  BTC if that close is above the average of the last 100 daily closes, otherwise cash. No short
+  positions, no leverage, no target. A stop 20% below the entry covers a crash in between; after
+  a stop it waits for the next Sunday. With the 0.5% risk limit each position is about 2.5% of
+  the account, so the account moves far less than BTC. Started midweek, it joins the trend of the
+  last Sunday. Expect one to three trades a year, and months in cash.
+- **`intraday`:** the same analytics, engine and risk gate as the API on 15-minute bars. It showed
+  no edge after costs (`docs/research/2026-12-btc-signals.md`).
 
 - Buys fill at the ask, sells at the bid, plus 0.05% slippage and a 0.40% fee on each side
-  (`--slippage`, `--fee`). Stop, target and the 2-hour time exit match the backtest.
+  (`--slippage`, `--fee`). The intraday stop, target and
+  2-hour time exit match the backtest.
 - The 0.5% risk per trade includes fees and slippage. A price gap past the stop can lose more.
 - Leverage (1-5, isolated margin) only lowers the margin. An order whose liquidation price
   comes before its stop is refused.
@@ -145,7 +154,7 @@ the web app do not use it.
 - If a bar touches both the stop and the target, the stop counts.
 - Exits are checked every 5 seconds while the script runs (`--poll-seconds`).
 - Not modelled: funding and borrowing costs, order book depth, partial fills.
-- The live account is saved in `data/paper/BTCUSD.json` (`--state` for another file) after every
+- The live account is saved in `data/paper/BTCUSD-trend.json` (`--state` for another file) after every
   trade, once a minute and on exit, and continues from there. Stops touched while the program was
   off are not seen; it warns about that and checks them from the current price on. A damaged file
   is refused, never replaced. To start over, move the file away. Replays are not saved.

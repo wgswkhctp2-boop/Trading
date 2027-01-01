@@ -65,3 +65,26 @@ pozycji w czasie, które dały co najmniej taki sam wskaźnik Sharpe'a.
 
 Nie ma podstaw, by handlować tymi sygnałami za prawdziwe pieniądze. Konto demo i limity ryzyka
 powinny zostać bez zmian.
+
+## Uzupełnienie ze stycznia 2027: średnia ze 100 dni na koncie demo
+
+Konto demo gra teraz domyślnie zasadą „cena nad średnią 100 dni” (decyzja raz w tygodniu, po
+niedzielnym zamknięciu), ze stopem 20% poniżej wejścia. Zasadę i stop ustalono przed tym
+uruchomieniem, ale zasada była wcześniej jednym z siedmiu dodatkowych ustawień tego badania.
+`python -m app.research.trend_replay` przepuszcza historię przez ten sam kod, co konto demo:
+
+| | 2018-07–2022 | 2023–2026-12-28 |
+|---|---|---|
+| Kupno i trzymanie | 159%, obsunięcie 77% | 194%, obsunięcie 65% |
+| Zasada, całym kapitałem | 454%, obsunięcie 56% | 84%, obsunięcie 41% |
+| Zasada ze stopem, całym kapitałem | 454% | 84% |
+| **Konto demo z limitem 0,5%** | **+1119 USD z 10 000** | **+270 USD z 10 000** |
+| Transakcje (zyskowne, zamknięte stopem) | 11 (4, 2) | 12 (4, 1) |
+
+- W nowszym okresie zasada zarobiła mniej niż trzymanie, przy mniejszym obsunięciu. Przewaga nie
+  jest potwierdzona.
+- Limit 0,5% przy stopie 20% daje pozycję wielkości około 2,5% konta. Dlatego wynik konta jest
+  dużo mniejszy niż wynik zasady.
+- Większość transakcji traci. Wynik zależy od kilku długich trendów.
+- Ciaśniejszy stop 10% wypadł w obu okresach lepiej, ale sprawdzono to po fakcie, więc go nie
+  przyjęto.

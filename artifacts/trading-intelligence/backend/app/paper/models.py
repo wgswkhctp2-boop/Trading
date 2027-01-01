@@ -33,6 +33,7 @@ class OrderStatus(StrEnum):
 class ExitReason(StrEnum):
     MANUAL = "manual"
     TIME = "time"
+    SIGNAL = "signal"  # the strategy no longer wants the position
     STOP_LOSS = "stop_loss"
     TAKE_PROFIT = "take_profit"
     LIQUIDATION = "liquidation"

@@ -1,7 +1,7 @@
-"""Replays 15m candles, for example from app/data/csv_candles.py, as if they were live."""
+"""Replays candles (15m by default) as if they were live."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from app.analytics.context import BAR_INTERVAL
@@ -15,7 +15,11 @@ class ReplayProvider:
     """QuoteProvider and CandleSource ports. Only closed candles are visible: no look-ahead."""
 
     def __init__(
-        self, symbol: str, candles: Sequence[MarketCandle], spread_rate: Decimal = Decimal("0.0005")
+        self,
+        symbol: str,
+        candles: Sequence[MarketCandle],
+        spread_rate: Decimal = Decimal("0.0005"),
+        interval: timedelta = BAR_INTERVAL,
     ) -> None:
         if not candles:
             raise ValueError("no candles to replay")
@@ -26,6 +30,7 @@ class ReplayProvider:
         self.symbol = symbol.upper()
         self._candles = list(candles)
         self._half_spread = spread_rate / 2
+        self._interval = interval
         self._index = -1
 
     def advance(self) -> bool:
@@ -39,7 +44,7 @@ class ReplayProvider:
         """The simulation clock: the close of the current candle."""
         if self._index < 0:
             return self._candles[0].timestamp
-        return self._candles[self._index].timestamp + BAR_INTERVAL
+        return self._candles[self._index].timestamp + self._interval
 
     def get_quote(self, symbol: str) -> Quote:
         return self.current_bar(symbol).close

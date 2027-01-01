@@ -153,7 +153,7 @@ def test_paper_run_export_can_be_audited(tmp_path, capsys):
     for c in make_candles(trending()):
         writer.writerow([c.timestamp.isoformat(), c.open, c.high, c.low, c.close])
     source.write_text(buffer.getvalue())
-    run.main(["--csv", str(source), "--trades-out", str(out)])
+    run.main(["--strategy", "intraday", "--csv", str(source), "--trades-out", str(out)])
     result = json.loads(capsys.readouterr().out)
     r = report(out.read_text())
     assert r.tradesCount == result["trades"]
